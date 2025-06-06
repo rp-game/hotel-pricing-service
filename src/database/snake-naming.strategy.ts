@@ -1,13 +1,13 @@
 import { DefaultNamingStrategy, NamingStrategyInterface } from 'typeorm';
 import { snakeCase } from 'typeorm/util/StringUtils';
-import pluralize from 'pluralize';
+import { plural } from 'pluralize';
 
 export class SnakeNamingStrategy extends DefaultNamingStrategy implements NamingStrategyInterface {
   tableName(targetName: string, userSpecifiedName: string | undefined): string {
     if (userSpecifiedName) return userSpecifiedName;
     
     const snakeCased = snakeCase(targetName);
-    return pluralize(snakeCased); // Add pluralization
+    return plural(snakeCased); // Add pluralization
   }
 
   columnName(propertyName: string, customName: string | undefined): string {
