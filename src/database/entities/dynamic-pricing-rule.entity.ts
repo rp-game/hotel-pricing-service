@@ -1,6 +1,9 @@
-import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
-@Entity('dynamic_pricing_rules')
+@Entity()
+@Index('dynamic_pricing_rules_tenantid_hotelid_idx', ['tenantId', 'hotelId'])
+@Index('dynamic_pricing_rules_roomtypeid_idx', ['roomTypeId'])
+@Index('dynamic_pricing_rules_ruletype_idx', ['ruleType'])
 export class DynamicPricingRule {
   @PrimaryGeneratedColumn('uuid')
   id: string;

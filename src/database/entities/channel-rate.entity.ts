@@ -1,6 +1,9 @@
-import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
-@Entity('channel_rates')
+@Entity()
+@Index('channel_rates_tenantid_hotelid_idx', ['tenantId', 'hotelId'])
+@Index('channel_rates_roomtypeid_idx', ['roomTypeId'])
+@Index('channel_rates_startdate_enddate_idx', ['startDate', 'endDate'])
 export class ChannelRate {
   @PrimaryGeneratedColumn('uuid')
   id: string;

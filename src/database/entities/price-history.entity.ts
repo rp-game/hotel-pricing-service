@@ -1,6 +1,9 @@
-import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 
-@Entity('price_history')
+@Entity()
+@Index('price_history_tenantid_hotelid_idx', ['tenantId', 'hotelId'])
+@Index('price_history_roomtypeid_idx', ['roomTypeId'])
+@Index('price_history_date_idx', ['date'])
 export class PriceHistory {
   @PrimaryGeneratedColumn('uuid')
   id: string;

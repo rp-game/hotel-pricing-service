@@ -1,6 +1,9 @@
-import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
-@Entity('seasonal_rates')
+@Entity()
+@Index('seasonal_rates_tenantid_hotelid_idx', ['tenantId', 'hotelId'])
+@Index('seasonal_rates_roomtypeid_idx', ['roomTypeId'])
+@Index('seasonal_rates_startdate_enddate_idx', ['startDate', 'endDate'])
 export class SeasonalRate {
   @PrimaryGeneratedColumn('uuid')
   id: string;
