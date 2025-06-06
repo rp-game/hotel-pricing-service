@@ -1,6 +1,6 @@
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
-@Entity('promotions')
+@Entity()
 @Index('promotions_tenantid_hotelid_idx', ['tenantId', 'hotelId'])
 @Index('promotions_code_idx', ['code'], { unique: true })
 @Index('promotions_startdate_enddate_idx', ['startDate', 'endDate'])

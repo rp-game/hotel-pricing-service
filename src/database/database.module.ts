@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { DatabaseService } from './database.service';
 import * as entities from './entities';
 import * as repositories from './repositories';
+import { SnakeNamingStrategy } from './snake-naming.strategy';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import * as repositories from './repositories';
         entities: Object.values(entities),
         synchronize: configService.get('NODE_ENV', 'development') !== 'production',
         logging: configService.get('NODE_ENV', 'development') !== 'production',
+        namingStrategy: new SnakeNamingStrategy(),
       }),
     }),
     TypeOrmModule.forFeature(Object.values(entities)),
