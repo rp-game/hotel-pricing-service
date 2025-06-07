@@ -4,6 +4,7 @@ import { UpdateBaseRateDto } from './dto/update-base-rate.dto';
 import { GetBaseRatesDto } from './dto/get-base-rates.dto';
 import { SetSeasonalRateDto } from './dto/set-seasonal-rate.dto';
 import { SetChannelRateDto } from './dto/set-channel-rate.dto';
+import { RateAdjustmentType } from 'src/common/enums/rate-adjustment-type.enum';
 
 @Injectable()
 export class BaseRatesService {
@@ -139,12 +140,12 @@ export class BaseRatesService {
           roomTypeRates: [
             {
               roomTypeId: 'standard',
-              adjustmentType: 'percentage',
+              adjustmentType: RateAdjustmentType.PERCENTAGE,
               adjustmentValue: 20, // 20% increase
             },
             {
               roomTypeId: 'deluxe',
-              adjustmentType: 'percentage',
+              adjustmentType: RateAdjustmentType.PERCENTAGE,
               adjustmentValue: 15, // 15% increase
             },
           ],
@@ -157,12 +158,12 @@ export class BaseRatesService {
           roomTypeRates: [
             {
               roomTypeId: 'standard',
-              adjustmentType: 'percentage',
+              adjustmentType: RateAdjustmentType.PERCENTAGE,
               adjustmentValue: 30, // 30% increase
             },
             {
               roomTypeId: 'deluxe',
-              adjustmentType: 'percentage',
+              adjustmentType: RateAdjustmentType.PERCENTAGE,
               adjustmentValue: 25, // 25% increase
             },
           ],
@@ -214,12 +215,12 @@ export class BaseRatesService {
           roomTypeRates: [
             {
               roomTypeId: 'standard',
-              adjustmentType: 'percentage',
+              adjustmentType: RateAdjustmentType.PERCENTAGE,
               adjustmentValue: 5, // 5% increase
             },
             {
               roomTypeId: 'deluxe',
-              adjustmentType: 'percentage',
+              adjustmentType: RateAdjustmentType.PERCENTAGE,
               adjustmentValue: 5, // 5% increase
             },
           ],
@@ -231,12 +232,12 @@ export class BaseRatesService {
           roomTypeRates: [
             {
               roomTypeId: 'standard',
-              adjustmentType: 'percentage',
+              adjustmentType: RateAdjustmentType.PERCENTAGE,
               adjustmentValue: 7, // 7% increase
             },
             {
               roomTypeId: 'deluxe',
-              adjustmentType: 'percentage',
+              adjustmentType: RateAdjustmentType.PERCENTAGE,
               adjustmentValue: 7, // 7% increase
             },
           ],
@@ -330,19 +331,19 @@ export class BaseRatesService {
             {
               minNights: 3,
               maxNights: 6,
-              discountType: 'percentage',
+              discountType: RateAdjustmentType.PERCENTAGE,
               discountValue: 5, // 5% discount
             },
             {
               minNights: 7,
               maxNights: 13,
-              discountType: 'percentage',
+              discountType: RateAdjustmentType.PERCENTAGE,
               discountValue: 10, // 10% discount
             },
             {
               minNights: 14,
               maxNights: null, // No upper limit
-              discountType: 'percentage',
+              discountType: RateAdjustmentType.PERCENTAGE,
               discountValue: 15, // 15% discount
             },
           ],
@@ -354,19 +355,19 @@ export class BaseRatesService {
             {
               minNights: 3,
               maxNights: 6,
-              discountType: 'percentage',
+              discountType: RateAdjustmentType.PERCENTAGE,
               discountValue: 5, // 5% discount
             },
             {
               minNights: 7,
               maxNights: 13,
-              discountType: 'percentage',
+              discountType: RateAdjustmentType.PERCENTAGE,
               discountValue: 10, // 10% discount
             },
             {
               minNights: 14,
               maxNights: null, // No upper limit
-              discountType: 'percentage',
+              discountType: RateAdjustmentType.PERCENTAGE,
               discountValue: 15, // 15% discount
             },
           ],

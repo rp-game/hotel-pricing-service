@@ -1,12 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsArray, IsEnum, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, IsUUID, Max, Min, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
-
-export enum AdjustmentType {
-  PERCENTAGE = 'percentage',
-  FIXED = 'fixed',
-}
-
+import { RateAdjustmentType } from 'src/common/enums/rate-adjustment-type.enum';
 class OccupancyRule {
   @ApiProperty({ description: 'Minimum occupancy percentage', example: 0 })
   @IsNumber()
@@ -22,10 +17,10 @@ class OccupancyRule {
   @IsNotEmpty()
   maxOccupancyPercentage: number;
 
-  @ApiProperty({ description: 'Adjustment type', enum: AdjustmentType, example: 'percentage' })
-  @IsEnum(AdjustmentType)
+  @ApiProperty({ description: 'Adjustment type', enum: RateAdjustmentType, example: RateAdjustmentType.PERCENTAGE })
+  @IsEnum(RateAdjustmentType)
   @IsNotEmpty()
-  adjustmentType: AdjustmentType;
+  adjustmentType: RateAdjustmentType;
 
   @ApiProperty({ description: 'Adjustment value (percentage or fixed amount)', example: -10 })
   @IsNumber()
@@ -40,10 +35,10 @@ class LastMinuteRule {
   @IsNotEmpty()
   daysBeforeArrival: number;
 
-  @ApiProperty({ description: 'Adjustment type', enum: AdjustmentType, example: 'percentage' })
-  @IsEnum(AdjustmentType)
+  @ApiProperty({ description: 'Adjustment type', enum: RateAdjustmentType, example: RateAdjustmentType.PERCENTAGE })
+  @IsEnum(RateAdjustmentType)
   @IsNotEmpty()
-  adjustmentType: AdjustmentType;
+  adjustmentType: RateAdjustmentType;
 
   @ApiProperty({ description: 'Adjustment value (percentage or fixed amount)', example: -15 })
   @IsNumber()
@@ -58,10 +53,10 @@ class AdvanceBookingRule {
   @IsNotEmpty()
   daysBeforeArrival: number;
 
-  @ApiProperty({ description: 'Adjustment type', enum: AdjustmentType, example: 'percentage' })
-  @IsEnum(AdjustmentType)
+  @ApiProperty({ description: 'Adjustment type', enum: RateAdjustmentType, example: RateAdjustmentType.PERCENTAGE })
+  @IsEnum(RateAdjustmentType)
   @IsNotEmpty()
-  adjustmentType: AdjustmentType;
+  adjustmentType: RateAdjustmentType;
 
   @ApiProperty({ description: 'Adjustment value (percentage or fixed amount)', example: -10 })
   @IsNumber()

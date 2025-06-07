@@ -1,3 +1,4 @@
+import { RateAdjustmentType } from 'src/common/enums/rate-adjustment-type.enum';
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
 @Entity()
@@ -30,8 +31,8 @@ export class Promotion {
   @Column({ type: 'date' })
   endDate: Date;
 
-  @Column({ type: 'varchar', length: 20 })
-  discountType: 'percentage' | 'fixed';
+  @Column({ type: 'enum', enum: RateAdjustmentType })
+  discountType: RateAdjustmentType;
 
   @Column({ type: 'decimal', precision: 10, scale: 2 })
   discountValue: number;
