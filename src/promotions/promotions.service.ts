@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { GetPromotionsDto } from './dto/get-promotions.dto';
 import { CreatePromotionDto } from './dto/create-promotion.dto';
 import { ValidatePromotionDto } from './dto/validate-promotion.dto';
+import { RateAdjustmentType } from 'src/common/enums/rate-adjustment-type.enum';
 
 @Injectable()
 export class PromotionsService {
@@ -29,7 +30,7 @@ export class PromotionsService {
           code: 'SUMMER2025',
           name: 'Summer Special',
           description: '20% off on all bookings for summer 2025',
-          discountType: 'percentage',
+          discountType: RateAdjustmentType.PERCENTAGE,
           discountValue: 20,
           validFrom: '2025-06-01',
           validTo: '2025-08-31',
@@ -42,7 +43,7 @@ export class PromotionsService {
           code: 'EARLYBIRD',
           name: 'Early Bird Discount',
           description: '15% off when booking 30 days in advance',
-          discountType: 'percentage',
+          discountType: RateAdjustmentType.PERCENTAGE,
           discountValue: 15,
           validFrom: '2025-01-01',
           validTo: '2025-12-31',
@@ -72,7 +73,7 @@ export class PromotionsService {
         code: 'SUMMER2025',
         name: 'Summer Special',
         description: '20% off on all bookings for summer 2025',
-        discountType: 'percentage',
+        discountType: RateAdjustmentType.PERCENTAGE,
         discountValue: 20,
         validFrom: '2025-06-01',
         validTo: '2025-08-31',
@@ -129,7 +130,7 @@ export class PromotionsService {
           id: '1',
           code: 'SUMMER2025',
           name: 'Summer Special',
-          discountType: 'percentage',
+          discountType: RateAdjustmentType.PERCENTAGE,
           discountValue: 20,
         },
         applicableAmount: validatePromotionDto.amount,

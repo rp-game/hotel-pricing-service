@@ -1,10 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsArray, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
+import { RateAdjustmentType } from 'src/common/enums/rate-adjustment-type.enum';
 
 export enum AdjustmentType {
-  PERCENTAGE = 'percentage',
-  FIXED = 'fixed',
+  PERCENTAGE = 'PERCENTAGE',
+  FIXED = 'FIXED',
 }
 
 class RoomTypeRateAdjustment {
@@ -13,10 +14,10 @@ class RoomTypeRateAdjustment {
   @IsNotEmpty()
   roomTypeId: string;
 
-  @ApiProperty({ description: 'Adjustment type', enum: AdjustmentType, example: 'percentage' })
-  @IsEnum(AdjustmentType)
+  @ApiProperty({ description: 'Adjustment type', enum: RateAdjustmentType, example: RateAdjustmentType.PERCENTAGE })
+  @IsEnum(RateAdjustmentType)
   @IsNotEmpty()
-  adjustmentType: AdjustmentType;
+  adjustmentType: RateAdjustmentType;
 
   @ApiProperty({ description: 'Adjustment value (percentage or fixed amount)', example: 5 })
   @IsNumber()

@@ -1,3 +1,4 @@
+import { RateAdjustmentType } from 'src/common/enums/rate-adjustment-type.enum';
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
 @Entity()
@@ -26,8 +27,8 @@ export class SeasonalRate {
   @Column({ type: 'date' })
   endDate: Date;
 
-  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
-  adjustmentType: 'percentage' | 'fixed';
+  @Column({ type: 'enum', enum: RateAdjustmentType, nullable: true })
+  adjustmentType?: RateAdjustmentType;
 
   @Column({ type: 'decimal', precision: 10, scale: 2 })
   adjustmentValue: number;

@@ -1,11 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsArray, IsDateString, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID } from 'class-validator';
-
-export enum DiscountType {
-  PERCENTAGE = 'percentage',
-  FIXED = 'fixed',
-  FREE_NIGHT = 'free_night',
-}
+import { DiscountType } from 'src/common/enums/discount-type.enum';
 
 export class CreatePromotionDto {
   @ApiProperty({ description: 'Tenant ID', example: '123e4567-e89b-12d3-a456-426614174000' })
@@ -33,7 +28,7 @@ export class CreatePromotionDto {
   @IsNotEmpty()
   description: string;
 
-  @ApiProperty({ description: 'Discount type', enum: DiscountType, example: 'percentage' })
+  @ApiProperty({ description: 'Discount type', enum: DiscountType, example: DiscountType.PERCENTAGE })
   @IsEnum(DiscountType)
   @IsNotEmpty()
   discountType: DiscountType;

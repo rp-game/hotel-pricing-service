@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { SetDynamicPricingRulesDto } from './dto/set-dynamic-pricing-rules.dto';
 import { GetDemandForecastDto } from './dto/get-demand-forecast.dto';
 import { UpdateOccupancyDataDto } from './dto/update-occupancy-data.dto';
+import { RateAdjustmentType } from 'src/common/enums/rate-adjustment-type.enum';
 
 @Injectable()
 export class YieldManagementService {
@@ -30,37 +31,37 @@ export class YieldManagementService {
             {
               minOccupancyPercentage: 0,
               maxOccupancyPercentage: 30,
-              adjustmentType: 'percentage',
+              adjustmentType: RateAdjustmentType.PERCENTAGE,
               adjustmentValue: -10, // 10% decrease
             },
             {
               minOccupancyPercentage: 30,
               maxOccupancyPercentage: 60,
-              adjustmentType: 'percentage',
+              adjustmentType: RateAdjustmentType.PERCENTAGE,
               adjustmentValue: 0, // No change
             },
             {
               minOccupancyPercentage: 60,
               maxOccupancyPercentage: 80,
-              adjustmentType: 'percentage',
+              adjustmentType: RateAdjustmentType.PERCENTAGE,
               adjustmentValue: 10, // 10% increase
             },
             {
               minOccupancyPercentage: 80,
               maxOccupancyPercentage: 100,
-              adjustmentType: 'percentage',
+              adjustmentType: RateAdjustmentType.PERCENTAGE,
               adjustmentValue: 20, // 20% increase
             },
           ],
           lastMinuteRules: {
             daysBeforeArrival: 3,
-            adjustmentType: 'percentage',
+            adjustmentType: RateAdjustmentType.PERCENTAGE,
             adjustmentValue: -15, // 15% decrease
           },
           advanceBookingRules: [
             {
               daysBeforeArrival: 60,
-              adjustmentType: 'percentage',
+              adjustmentType: RateAdjustmentType.PERCENTAGE,
               adjustmentValue: -10, // 10% decrease
             },
           ],
@@ -72,37 +73,37 @@ export class YieldManagementService {
             {
               minOccupancyPercentage: 0,
               maxOccupancyPercentage: 30,
-              adjustmentType: 'percentage',
+              adjustmentType: RateAdjustmentType.PERCENTAGE,
               adjustmentValue: -10, // 10% decrease
             },
             {
               minOccupancyPercentage: 30,
               maxOccupancyPercentage: 60,
-              adjustmentType: 'percentage',
+              adjustmentType: RateAdjustmentType.PERCENTAGE,
               adjustmentValue: 0, // No change
             },
             {
               minOccupancyPercentage: 60,
               maxOccupancyPercentage: 80,
-              adjustmentType: 'percentage',
+              adjustmentType: RateAdjustmentType.PERCENTAGE,
               adjustmentValue: 10, // 10% increase
             },
             {
               minOccupancyPercentage: 80,
               maxOccupancyPercentage: 100,
-              adjustmentType: 'percentage',
+              adjustmentType: RateAdjustmentType.PERCENTAGE,
               adjustmentValue: 20, // 20% increase
             },
           ],
           lastMinuteRules: {
             daysBeforeArrival: 3,
-            adjustmentType: 'percentage',
+            adjustmentType: RateAdjustmentType.PERCENTAGE,
             adjustmentValue: -15, // 15% decrease
           },
           advanceBookingRules: [
             {
               daysBeforeArrival: 60,
-              adjustmentType: 'percentage',
+              adjustmentType: RateAdjustmentType.PERCENTAGE,
               adjustmentValue: -10, // 10% decrease
             },
           ],
@@ -158,7 +159,7 @@ export class YieldManagementService {
           confidenceLevel: 'high',
           demandTrend: 'increasing',
           priceRecommendation: {
-            adjustmentType: 'percentage',
+            adjustmentType: RateAdjustmentType.PERCENTAGE,
             adjustmentValue: 10, // 10% increase
           },
         },
@@ -169,7 +170,7 @@ export class YieldManagementService {
           confidenceLevel: 'high',
           demandTrend: 'stable',
           priceRecommendation: {
-            adjustmentType: 'percentage',
+            adjustmentType: RateAdjustmentType.PERCENTAGE,
             adjustmentValue: 5, // 5% increase
           },
         },
