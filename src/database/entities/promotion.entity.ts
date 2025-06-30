@@ -64,6 +64,14 @@ export class Promotion {
   @Column({ type: 'int', default: 0 })
   usageCount: number;
 
+  @Column({ type: 'jsonb', nullable: true })
+  conditions: {
+    minNights?: number;
+    minGuests?: number;
+    roomTypes?: string[];
+    channels?: string[];
+  };
+
   @Column({ default: true })
   isActive: boolean;
 
