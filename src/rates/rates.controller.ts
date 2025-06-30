@@ -38,4 +38,27 @@ export class RatesController {
   async syncRates(@Body() syncRatesDto: SyncRatesDto) {
     return this.ratesService.syncRates(syncRatesDto);
   }
+
+  @Post('dynamic-calculate')
+  @ApiOperation({ summary: 'Calculate dynamic pricing with real-time adjustments' })
+  @ApiResponse({ status: 200, description: 'Returns dynamic pricing calculation' })
+  async calculateDynamicRate(
+    @Body() body: {
+      tenantId: string;
+      hotelId: string;
+      roomTypeId: string;
+      checkIn: string;
+      checkOut: string;
+      guests?: number;
+    }
+  ) {
+    return this.ratesService.calculateDynamicRate(
+      body.tenantId,
+      body.hotelId,
+      body.roomTypeId,
+      body.checkIn,
+      body.checkOut,
+      body.guests || 1
+    );
+  }
 }
