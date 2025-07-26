@@ -123,4 +123,44 @@ export class OccupancyDataRepository {
     
     return result?.averageOccupancy || 0;
   }
+
+  /**
+   * Find occupancy data by date and room type
+   * @param hotelId Hotel ID
+   * @param date Date
+   * @param roomTypeId Room type ID
+   * @returns Occupancy data
+   */
+  async findByDateAndRoomType(hotelId: string, date: Date, roomTypeId?: string): Promise<OccupancyData> {
+    const query = this.repository.createQueryBuilder('occupancyData')
+      .where('occupancyData.hotelId = :hotelId', { hotelId })
+      .andWhere('occupancyData.date = :date', { date });
+    
+    if (roomTypeId) {
+      query.andWhere('occupancyData.roomTypeId = :roomTypeId', { roomTypeId });
+    }
+    
+    return query.getOne();
+  }
+
+  /**
+   * Update occupancy data by ID
+   * @param id Record ID
+   * @param updateData Update data
+   * @returns Updated occupancy data
+   */
+  async update(id: string, updateData: Partial<OccupancyData>): Promise<OccupancyData> {
+    await this.repository.update(id, updateData);
+    return this.repository.findOne({ where: { id } });
+  }
+
+  /**
+   * Create new occupancy data
+   * @param occupancyData Occupancy data
+   * @returns Created occupancy data
+   */
+  async create(occupancyData: Partial<OccupancyData>): Promise<OccupancyData> {
+    const record = this.repository.create(occupancyData);
+    return this.repository.save(record);
+  }
 }

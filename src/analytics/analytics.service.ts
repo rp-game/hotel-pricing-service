@@ -1,8 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { OccupancyDataRepository, BaseRateRepository, PromotionRepository } from 'src/database/repositories';
 
 @Injectable()
 export class AnalyticsService {
   private readonly logger = new Logger(AnalyticsService.name);
+
+  constructor(
+    private readonly occupancyDataRepository: OccupancyDataRepository,
+    private readonly baseRateRepository: BaseRateRepository,
+    private readonly promotionRepository: PromotionRepository,
+  ) {}
 
   /**
    * Get revenue analytics
@@ -16,38 +23,122 @@ export class AnalyticsService {
   ) {
     this.logger.log(`Getting revenue analytics for tenant ${tenantId}, hotel ${hotelId}, from ${startDate} to ${endDate}, groupBy ${groupBy || 'day'}`);
     
-    // TODO: Implement actual revenue analytics logic
-    // This would typically involve:
-    // 1. Querying historical booking and revenue data
-    // 2. Aggregating by the specified groupBy parameter
-    // 3. Calculating trends and comparisons
-
-    // Default groupBy if not specified
-    const period = groupBy || 'day';
+    try {
+      const period = groupBy || 'day';
+      const start = new Date(startDate);
+      const end = new Date(endDate);
+      
+      // Get occupancy data for the current period (using roomTypeId as 'all' for now)
+      const currentPeriodData = await this.occupancyDataRepository.findByDateRange(
+        hotelId,
+        'all',
+        start,
+        end
+      );
+      
+      // Calculate previous period dates for comparison
+      const daysDiff = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
+      const previousStart = new Date(start.getTime() - (daysDiff * 24 * 60 * 60 * 1000));
+      const previousEnd = new Date(start.getTime() - (24 * 60 * 60 * 1000));
+      
+      // Get occupancy data for the previous period
+      const previousPeriodData = await this.occupancyDataRepository.findByDateRange(
+        hotelId,
+        'all',
+        previousStart,
+        previousEnd
+      );
+      
+      // Calculate total revenue for current period (placeholder calculation)
+      const totalRevenue = currentPeriodData.reduce((sum, data) => sum + (data.occupiedRooms * 100), 0); // $100 average rate
+      const previousPeriodRevenue = previousPeriodData.reduce((sum, data) => sum + (data.occupiedRooms * 100), 0);
+      
+      // Calculate percentage change
+      const percentageChange = previousPeriodRevenue > 0 
+        ? ((totalRevenue - previousPeriodRevenue) / previousPeriodRevenue) * 100
+        : 0;
+      
+      // Group revenue by period based on groupBy parameter
+      const revenueByPeriod = this.groupRevenueByPeriod(currentPeriodData, period);
+      
+      // Group revenue by room type
+      const revenueByRoomType = this.groupRevenueByRoomType(currentPeriodData);
+      
+      return {
+        tenantId,
+        hotelId,
+        startDate,
+        endDate,
+        period,
+        totalRevenue: Math.round(totalRevenue * 100) / 100,
+        currency: 'USD',
+        previousPeriodRevenue: Math.round(previousPeriodRevenue * 100) / 100,
+        percentageChange: Math.round(percentageChange * 100) / 100,
+        revenueByPeriod,
+        revenueByRoomType,
+      };
+    } catch (error) {
+      this.logger.error('Failed to get revenue analytics:', error);
+      const period = groupBy || 'day';
+      return {
+        tenantId,
+        hotelId,
+        startDate,
+        endDate,
+        period,
+        totalRevenue: 0,
+        currency: 'USD',
+        previousPeriodRevenue: 0,
+        percentageChange: 0,
+        revenueByPeriod: [],
+        revenueByRoomType: [],
+      };
+    }
+  }
+  
+  private groupRevenueByPeriod(data: any[], groupBy: string): Array<{ period: string; revenue: number }> {
+    const grouped = new Map<string, number>();
     
-    // Mock response for now
-    return {
-      tenantId,
-      hotelId,
-      startDate,
-      endDate,
-      period,
-      totalRevenue: 125750.50,
-      currency: 'USD',
-      previousPeriodRevenue: 115500.25,
-      percentageChange: 8.87,
-      revenueByPeriod: [
-        { period: '2025-06-01', revenue: 4250.75 },
-        { period: '2025-06-02', revenue: 3950.25 },
-        { period: '2025-06-03', revenue: 4100.50 },
-        // More data would be included here
-      ],
-      revenueByRoomType: [
-        { roomType: 'standard', revenue: 75450.30 },
-        { roomType: 'deluxe', revenue: 50300.20 },
-        // More data would be included here
-      ],
-    };
+    for (const item of data) {
+      let periodKey: string;
+      const date = new Date(item.date);
+      
+      switch (groupBy) {
+        case 'month':
+          periodKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+          break;
+        case 'week':
+          const weekStart = new Date(date);
+          weekStart.setDate(date.getDate() - date.getDay());
+          periodKey = weekStart.toISOString().split('T')[0];
+          break;
+        case 'day':
+        default:
+          periodKey = date.toISOString().split('T')[0];
+          break;
+      }
+      
+      const currentRevenue = grouped.get(periodKey) || 0;
+      grouped.set(periodKey, currentRevenue + (item.occupiedRooms * 100)); // $100 average rate
+    }
+    
+    return Array.from(grouped.entries())
+      .map(([period, revenue]) => ({ period, revenue: Math.round(revenue * 100) / 100 }))
+      .sort((a, b) => a.period.localeCompare(b.period));
+  }
+  
+  private groupRevenueByRoomType(data: any[]): Array<{ roomType: string; revenue: number }> {
+    const grouped = new Map<string, number>();
+    
+    for (const item of data) {
+      const roomType = item.roomTypeId || 'unknown';
+      const currentRevenue = grouped.get(roomType) || 0;
+      grouped.set(roomType, currentRevenue + (item.occupiedRooms * 100)); // $100 average rate
+    }
+    
+    return Array.from(grouped.entries())
+      .map(([roomType, revenue]) => ({ roomType, revenue: Math.round(revenue * 100) / 100 }))
+      .sort((a, b) => b.revenue - a.revenue);
   }
 
   /**
@@ -62,38 +153,140 @@ export class AnalyticsService {
   ) {
     this.logger.log(`Getting ADR analytics for tenant ${tenantId}, hotel ${hotelId}, from ${startDate} to ${endDate}, groupBy ${groupBy || 'day'}`);
     
-    // TODO: Implement actual ADR analytics logic
-    // This would typically involve:
-    // 1. Querying historical booking and revenue data
-    // 2. Calculating ADR (total room revenue / number of rooms sold)
-    // 3. Aggregating by the specified groupBy parameter
-
-    // Default groupBy if not specified
-    const period = groupBy || 'day';
+    try {
+      const period = groupBy || 'day';
+      const start = new Date(startDate);
+      const end = new Date(endDate);
+      
+      // Get occupancy data for the current period (using roomTypeId as 'all' for now)
+      const currentPeriodData = await this.occupancyDataRepository.findByDateRange(
+        hotelId,
+        'all',
+        start,
+        end
+      );
+      
+      // Calculate previous period dates for comparison
+      const daysDiff = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
+      const previousStart = new Date(start.getTime() - (daysDiff * 24 * 60 * 60 * 1000));
+      const previousEnd = new Date(start.getTime() - (24 * 60 * 60 * 1000));
+      
+      // Get occupancy data for the previous period
+      const previousPeriodData = await this.occupancyDataRepository.findByDateRange(
+        hotelId,
+        'all',
+        previousStart,
+        previousEnd
+      );
+      
+      // Calculate ADR for current period (total revenue / occupied rooms)
+      const totalRevenue = currentPeriodData.reduce((sum, data) => sum + (data.occupiedRooms * 100), 0);
+      const totalOccupiedRooms = currentPeriodData.reduce((sum, data) => sum + (data.occupiedRooms || 0), 0);
+      const averageAdr = totalOccupiedRooms > 0 ? totalRevenue / totalOccupiedRooms : 0;
+      
+      // Calculate ADR for previous period
+      const previousRevenue = previousPeriodData.reduce((sum, data) => sum + (data.occupiedRooms * 100), 0);
+      const previousOccupiedRooms = previousPeriodData.reduce((sum, data) => sum + (data.occupiedRooms || 0), 0);
+      const previousPeriodAdr = previousOccupiedRooms > 0 ? previousRevenue / previousOccupiedRooms : 0;
+      
+      // Calculate percentage change
+      const percentageChange = previousPeriodAdr > 0 
+        ? ((averageAdr - previousPeriodAdr) / previousPeriodAdr) * 100
+        : 0;
+      
+      // Group ADR by period
+      const adrByPeriod = this.groupAdrByPeriod(currentPeriodData, period);
+      
+      // Group ADR by room type
+      const adrByRoomType = this.groupAdrByRoomType(currentPeriodData);
+      
+      return {
+        tenantId,
+        hotelId,
+        startDate,
+        endDate,
+        period,
+        averageAdr: Math.round(averageAdr * 100) / 100,
+        currency: 'USD',
+        previousPeriodAdr: Math.round(previousPeriodAdr * 100) / 100,
+        percentageChange: Math.round(percentageChange * 100) / 100,
+        adrByPeriod,
+        adrByRoomType,
+      };
+    } catch (error) {
+      this.logger.error('Failed to get ADR analytics:', error);
+      const period = groupBy || 'day';
+      return {
+        tenantId,
+        hotelId,
+        startDate,
+        endDate,
+        period,
+        averageAdr: 0,
+        currency: 'USD',
+        previousPeriodAdr: 0,
+        percentageChange: 0,
+        adrByPeriod: [],
+        adrByRoomType: [],
+      };
+    }
+  }
+  
+  private groupAdrByPeriod(data: any[], groupBy: string): Array<{ period: string; adr: number }> {
+    const grouped = new Map<string, { revenue: number; occupiedRooms: number }>();
     
-    // Mock response for now
-    return {
-      tenantId,
-      hotelId,
-      startDate,
-      endDate,
-      period,
-      averageAdr: 125.50,
-      currency: 'USD',
-      previousPeriodAdr: 120.25,
-      percentageChange: 4.37,
-      adrByPeriod: [
-        { period: '2025-06-01', adr: 130.75 },
-        { period: '2025-06-02', adr: 120.25 },
-        { period: '2025-06-03', adr: 125.50 },
-        // More data would be included here
-      ],
-      adrByRoomType: [
-        { roomType: 'standard', adr: 100.50 },
-        { roomType: 'deluxe', adr: 150.50 },
-        // More data would be included here
-      ],
-    };
+    for (const item of data) {
+      let periodKey: string;
+      const date = new Date(item.date);
+      
+      switch (groupBy) {
+        case 'month':
+          periodKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+          break;
+        case 'week':
+          const weekStart = new Date(date);
+          weekStart.setDate(date.getDate() - date.getDay());
+          periodKey = weekStart.toISOString().split('T')[0];
+          break;
+        case 'day':
+        default:
+          periodKey = date.toISOString().split('T')[0];
+          break;
+      }
+      
+      const current = grouped.get(periodKey) || { revenue: 0, occupiedRooms: 0 };
+      grouped.set(periodKey, {
+        revenue: current.revenue + (item.occupiedRooms * 100), // $100 average rate
+        occupiedRooms: current.occupiedRooms + (item.occupiedRooms || 0),
+      });
+    }
+    
+    return Array.from(grouped.entries())
+      .map(([period, data]) => ({
+        period,
+        adr: data.occupiedRooms > 0 ? Math.round(((data.occupiedRooms * 100) / data.occupiedRooms) * 100) / 100 : 0,
+      }))
+      .sort((a, b) => a.period.localeCompare(b.period));
+  }
+  
+  private groupAdrByRoomType(data: any[]): Array<{ roomType: string; adr: number }> {
+    const grouped = new Map<string, { revenue: number; occupiedRooms: number }>();
+    
+    for (const item of data) {
+      const roomType = item.roomTypeId || 'unknown';
+      const current = grouped.get(roomType) || { revenue: 0, occupiedRooms: 0 };
+      grouped.set(roomType, {
+        revenue: current.revenue + (item.occupiedRooms * 100), // $100 average rate
+        occupiedRooms: current.occupiedRooms + (item.occupiedRooms || 0),
+      });
+    }
+    
+    return Array.from(grouped.entries())
+      .map(([roomType, data]) => ({
+        roomType,
+        adr: data.occupiedRooms > 0 ? Math.round(((data.occupiedRooms * 100) / data.occupiedRooms) * 100) / 100 : 0,
+      }))
+      .sort((a, b) => b.adr - a.adr);
   }
 
   /**
@@ -108,38 +301,142 @@ export class AnalyticsService {
   ) {
     this.logger.log(`Getting RevPAR analytics for tenant ${tenantId}, hotel ${hotelId}, from ${startDate} to ${endDate}, groupBy ${groupBy || 'day'}`);
     
-    // TODO: Implement actual RevPAR analytics logic
-    // This would typically involve:
-    // 1. Querying historical booking, revenue, and inventory data
-    // 2. Calculating RevPAR (total room revenue / total available rooms)
-    // 3. Aggregating by the specified groupBy parameter
-
-    // Default groupBy if not specified
-    const period = groupBy || 'day';
+    try {
+      const period = groupBy || 'day';
+      const start = new Date(startDate);
+      const end = new Date(endDate);
+      
+      // Get occupancy data for the current period (using roomTypeId as 'all' for now)
+      const currentPeriodData = await this.occupancyDataRepository.findByDateRange(
+        hotelId,
+        'all',
+        start,
+        end
+      );
+      
+      // Calculate previous period dates for comparison
+      const daysDiff = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
+      const previousStart = new Date(start.getTime() - (daysDiff * 24 * 60 * 60 * 1000));
+      const previousEnd = new Date(start.getTime() - (24 * 60 * 60 * 1000));
+      
+      // Get occupancy data for the previous period
+      const previousPeriodData = await this.occupancyDataRepository.findByDateRange(
+        hotelId,
+        'all',
+        previousStart,
+        previousEnd
+      );
+      
+      // Calculate RevPAR for current period (total revenue / total available rooms)
+      const totalRevenue = currentPeriodData.reduce((sum, data) => sum + (data.occupiedRooms * 100), 0);
+      const totalAvailableRooms = currentPeriodData.reduce((sum, data) => sum + (data.totalRooms || 0), 0);
+      const averageRevpar = totalAvailableRooms > 0 ? totalRevenue / totalAvailableRooms : 0;
+      
+      // Calculate RevPAR for previous period
+      const previousRevenue = previousPeriodData.reduce((sum, data) => sum + (data.occupiedRooms * 100), 0);
+      const previousAvailableRooms = previousPeriodData.reduce((sum, data) => sum + (data.totalRooms || 0), 0);
+      const previousPeriodRevpar = previousAvailableRooms > 0 ? previousRevenue / previousAvailableRooms : 0;
+      
+      // Calculate percentage change
+      const percentageChange = previousPeriodRevpar > 0 
+        ? ((averageRevpar - previousPeriodRevpar) / previousPeriodRevpar) * 100
+        : 0;
+      
+      // Group RevPAR by period
+      const revparByPeriod = this.groupRevparByPeriod(currentPeriodData, period);
+      
+      // Group RevPAR by room type
+      const revparByRoomType = this.groupRevparByRoomType(currentPeriodData);
+      
+      return {
+        tenantId,
+        hotelId,
+        startDate,
+        endDate,
+        period,
+        averageRevpar: Math.round(averageRevpar * 100) / 100,
+        currency: 'USD',
+        previousPeriodRevpar: Math.round(previousPeriodRevpar * 100) / 100,
+        percentageChange: Math.round(percentageChange * 100) / 100,
+        revparByPeriod,
+        revparByRoomType,
+      };
+    } catch (error) {
+      this.logger.error('Failed to get RevPAR analytics:', error);
+      const period = groupBy || 'day';
+      return {
+        tenantId,
+        hotelId,
+        startDate,
+        endDate,
+        period,
+        averageRevpar: 0,
+        currency: 'USD',
+        previousPeriodRevpar: 0,
+        percentageChange: 0,
+        revparByPeriod: [],
+        revparByRoomType: [],
+      };
+    }
+  }
+  
+  private groupRevparByPeriod(data: any[], groupBy: string): Array<{ period: string; revpar: number }> {
+    const grouped = new Map<string, { revenue: number; totalRooms: number; occupiedRooms: number }>();
     
-    // Mock response for now
-    return {
-      tenantId,
-      hotelId,
-      startDate,
-      endDate,
-      period,
-      averageRevpar: 94.13,
-      currency: 'USD',
-      previousPeriodRevpar: 87.30,
-      percentageChange: 7.82,
-      revparByPeriod: [
-        { period: '2025-06-01', revpar: 98.06 },
-        { period: '2025-06-02', revpar: 90.19 },
-        { period: '2025-06-03', revpar: 94.13 },
-        // More data would be included here
-      ],
-      revparByRoomType: [
-        { roomType: 'standard', revpar: 75.38 },
-        { roomType: 'deluxe', revpar: 112.88 },
-        // More data would be included here
-      ],
-    };
+    for (const item of data) {
+      let periodKey: string;
+      const date = new Date(item.date);
+      
+      switch (groupBy) {
+        case 'month':
+          periodKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+          break;
+        case 'week':
+          const weekStart = new Date(date);
+          weekStart.setDate(date.getDate() - date.getDay());
+          periodKey = weekStart.toISOString().split('T')[0];
+          break;
+        case 'day':
+        default:
+          periodKey = date.toISOString().split('T')[0];
+          break;
+      }
+      
+      const current = grouped.get(periodKey) || { revenue: 0, totalRooms: 0, occupiedRooms: 0 };
+      grouped.set(periodKey, {
+        revenue: current.revenue + (item.occupiedRooms * 100), // $100 average rate
+        totalRooms: current.totalRooms + (item.totalRooms || 0),
+        occupiedRooms: current.occupiedRooms + (item.occupiedRooms || 0),
+      });
+    }
+    
+    return Array.from(grouped.entries())
+      .map(([period, data]) => ({
+        period,
+        revpar: data.totalRooms > 0 ? Math.round(((data.occupiedRooms * 100) / data.totalRooms) * 100) / 100 : 0,
+      }))
+      .sort((a, b) => a.period.localeCompare(b.period));
+  }
+  
+  private groupRevparByRoomType(data: any[]): Array<{ roomType: string; revpar: number }> {
+    const grouped = new Map<string, { revenue: number; totalRooms: number; occupiedRooms: number }>();
+    
+    for (const item of data) {
+      const roomType = item.roomTypeId || 'unknown';
+      const current = grouped.get(roomType) || { revenue: 0, totalRooms: 0, occupiedRooms: 0 };
+      grouped.set(roomType, {
+        revenue: current.revenue + (item.occupiedRooms * 100), // $100 average rate
+        totalRooms: current.totalRooms + (item.totalRooms || 0),
+        occupiedRooms: current.occupiedRooms + (item.occupiedRooms || 0),
+      });
+    }
+    
+    return Array.from(grouped.entries())
+      .map(([roomType, data]) => ({
+        roomType,
+        revpar: data.totalRooms > 0 ? Math.round(((data.occupiedRooms * 100) / data.totalRooms) * 100) / 100 : 0,
+      }))
+      .sort((a, b) => b.revpar - a.revpar);
   }
 
   /**

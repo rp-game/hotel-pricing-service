@@ -74,4 +74,29 @@ export class BaseRateRepository {
       .andWhere('baseRate.endDate >= :date', { date })
       .getOne();
   }
+
+  /**
+   * Find base rates by hotel ID
+   * @param hotelId Hotel ID
+   * @param roomTypeId Optional room type ID filter
+   * @returns Base rates
+   */
+  async findByHotel(hotelId: string, roomTypeId?: string): Promise<BaseRate[]> {
+    const whereClause: any = {
+      hotelId,
+      isActive: true,
+    };
+
+    if (roomTypeId) {
+      whereClause.roomTypeId = roomTypeId;
+    }
+
+    return this.repository.find({
+      where: whereClause,
+      order: {
+        roomTypeId: 'ASC',
+        startDate: 'ASC',
+      },
+    });
+  }
 }

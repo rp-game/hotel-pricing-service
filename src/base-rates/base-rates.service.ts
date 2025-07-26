@@ -1,14 +1,28 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository, Between, FindManyOptions } from 'typeorm';
 import { CreateBaseRateDto } from './dto/create-base-rate.dto';
 import { UpdateBaseRateDto } from './dto/update-base-rate.dto';
 import { GetBaseRatesDto } from './dto/get-base-rates.dto';
 import { SetSeasonalRateDto } from './dto/set-seasonal-rate.dto';
 import { SetChannelRateDto } from './dto/set-channel-rate.dto';
 import { RateAdjustmentType } from 'src/common/enums/rate-adjustment-type.enum';
+import { BaseRate } from '../database/entities/base-rate.entity';
+import { SeasonalRate } from '../database/entities/seasonal-rate.entity';
+import { ChannelRate } from '../database/entities/channel-rate.entity';
 
 @Injectable()
 export class BaseRatesService {
   private readonly logger = new Logger(BaseRatesService.name);
+
+  constructor(
+    @InjectRepository(BaseRate)
+    private readonly baseRateRepository: Repository<BaseRate>,
+    @InjectRepository(SeasonalRate)
+    private readonly seasonalRateRepository: Repository<SeasonalRate>,
+    @InjectRepository(ChannelRate)
+    private readonly channelRateRepository: Repository<ChannelRate>,
+  ) {}
 
   /**
    * Get base rates for room types
@@ -16,39 +30,51 @@ export class BaseRatesService {
   async getBaseRates(getBaseRatesDto: GetBaseRatesDto) {
     this.logger.log(`Getting base rates with criteria: ${JSON.stringify(getBaseRatesDto)}`);
     
-    // TODO: Implement actual base rate retrieval logic
-    // This would typically involve:
-    // 1. Querying the database for base rates
-    // 2. Filtering by hotel, room type, etc.
+    const whereConditions: any = {
+      tenantId: getBaseRatesDto.tenantId,
+      hotelId: getBaseRatesDto.hotelId,
+      isActive: true,
+    };
 
-    // Mock response for now
+    // Add optional filters
+    if (getBaseRatesDto.roomTypeId) {
+      whereConditions.roomTypeId = getBaseRatesDto.roomTypeId;
+    }
+
+    if (getBaseRatesDto.startDate && getBaseRatesDto.endDate) {
+      whereConditions.startDate = Between(
+        new Date(getBaseRatesDto.startDate),
+        new Date(getBaseRatesDto.endDate),
+      );
+    }
+
+    const baseRates = await this.baseRateRepository.find({
+      where: whereConditions,
+      order: { startDate: 'ASC', roomTypeId: 'ASC' },
+    });
+
     return {
       tenantId: getBaseRatesDto.tenantId,
       hotelId: getBaseRatesDto.hotelId,
-      baseRates: [
-        {
-          id: '1',
-          roomTypeId: 'standard',
-          roomTypeName: 'Standard Room',
-          basePrice: 100,
-          currency: 'USD',
-          extraPersonFee: 20,
-          maxOccupancy: 2,
-          effectiveFrom: '2025-01-01',
-          effectiveTo: '2025-12-31',
-        },
-        {
-          id: '2',
-          roomTypeId: 'deluxe',
-          roomTypeName: 'Deluxe Room',
-          basePrice: 150,
-          currency: 'USD',
-          extraPersonFee: 30,
-          maxOccupancy: 3,
-          effectiveFrom: '2025-01-01',
-          effectiveTo: '2025-12-31',
-        },
-      ],
+      baseRates: baseRates.map(rate => ({
+        id: rate.id,
+        roomTypeId: rate.roomTypeId,
+        basePrice: Number(rate.basePrice),
+        mondayPrice: rate.mondayPrice ? Number(rate.mondayPrice) : null,
+        tuesdayPrice: rate.tuesdayPrice ? Number(rate.tuesdayPrice) : null,
+        wednesdayPrice: rate.wednesdayPrice ? Number(rate.wednesdayPrice) : null,
+        thursdayPrice: rate.thursdayPrice ? Number(rate.thursdayPrice) : null,
+        fridayPrice: rate.fridayPrice ? Number(rate.fridayPrice) : null,
+        saturdayPrice: rate.saturdayPrice ? Number(rate.saturdayPrice) : null,
+        sundayPrice: rate.sundayPrice ? Number(rate.sundayPrice) : null,
+        startDate: rate.startDate.toISOString().split('T')[0],
+        endDate: rate.endDate.toISOString().split('T')[0],
+        occupancyRules: rate.occupancyRules,
+        lengthOfStayRules: rate.lengthOfStayRules,
+        isActive: rate.isActive,
+        createdAt: rate.createdAt.toISOString(),
+        updatedAt: rate.updatedAt.toISOString(),
+      })),
     };
   }
 
@@ -58,18 +84,37 @@ export class BaseRatesService {
   async createBaseRate(createBaseRateDto: CreateBaseRateDto) {
     this.logger.log(`Creating base rate: ${JSON.stringify(createBaseRateDto)}`);
     
-    // TODO: Implement actual base rate creation logic
-    // This would typically involve:
-    // 1. Validating the base rate data
-    // 2. Checking for conflicts with existing base rates
-    // 3. Storing in the database
+    // Check for overlapping base rates
+    const existingRate = await this.baseRateRepository.findOne({
+      where: {
+        tenantId: createBaseRateDto.tenantId,
+        hotelId: createBaseRateDto.hotelId,
+        roomTypeId: createBaseRateDto.roomTypeId,
+        isActive: true,
+        startDate: Between(
+          new Date(createBaseRateDto.startDate),
+          new Date(createBaseRateDto.endDate),
+        ),
+      },
+    });
 
-    // Mock response for now
-    return {
-      id: '3',
+    if (existingRate) {
+      throw new Error(
+        `Overlapping base rate exists for room type ${createBaseRateDto.roomTypeId} in the specified date range`
+      );
+    }
+
+    // Create new base rate
+    const baseRate = this.baseRateRepository.create({
       ...createBaseRateDto,
-      createdAt: new Date().toISOString(),
-    };
+      startDate: new Date(createBaseRateDto.startDate),
+      endDate: new Date(createBaseRateDto.endDate),
+      isActive: true,
+    });
+
+    const savedRate = await this.baseRateRepository.save(baseRate);
+
+    return this.formatBaseRateResponse(savedRate);
   }
 
   /**
@@ -78,22 +123,25 @@ export class BaseRatesService {
   async updateBaseRate(id: string, updateBaseRateDto: UpdateBaseRateDto) {
     this.logger.log(`Updating base rate ${id}: ${JSON.stringify(updateBaseRateDto)}`);
     
-    // TODO: Implement actual base rate update logic
-    // This would typically involve:
-    // 1. Finding the base rate by ID
-    // 2. Validating the update data
-    // 3. Updating in the database
+    const baseRate = await this.baseRateRepository.findOne({ where: { id } });
+    
+    if (!baseRate) {
+      throw new NotFoundException(`Base rate with ID ${id} not found`);
+    }
 
-    // Mock response for now
-    if (id === '1' || id === '2') {
-      return {
-        id,
-        ...updateBaseRateDto,
-        updatedAt: new Date().toISOString(),
-      };
+    // Update fields
+    Object.assign(baseRate, updateBaseRateDto);
+    
+    if (updateBaseRateDto.startDate) {
+      baseRate.startDate = new Date(updateBaseRateDto.startDate);
     }
     
-    throw new NotFoundException(`Base rate with ID ${id} not found`);
+    if (updateBaseRateDto.endDate) {
+      baseRate.endDate = new Date(updateBaseRateDto.endDate);
+    }
+
+    const savedRate = await this.baseRateRepository.save(baseRate);
+    return this.formatBaseRateResponse(savedRate);
   }
 
   /**
@@ -102,17 +150,44 @@ export class BaseRatesService {
   async setSeasonalRate(setSeasonalRateDto: SetSeasonalRateDto) {
     this.logger.log(`Setting seasonal rate: ${JSON.stringify(setSeasonalRateDto)}`);
     
-    // TODO: Implement actual seasonal rate setting logic
-    // This would typically involve:
-    // 1. Validating the seasonal rate data
-    // 2. Checking for conflicts with existing seasonal rates
-    // 3. Storing in the database
+    // Check for overlapping seasonal rates
+    const existingRate = await this.seasonalRateRepository.findOne({
+      where: {
+        tenantId: setSeasonalRateDto.tenantId,
+        hotelId: setSeasonalRateDto.hotelId,
+        seasonName: setSeasonalRateDto.seasonName,
+        isActive: true,
+      },
+    });
 
-    // Mock response for now
-    return {
-      id: '1',
+    if (existingRate) {
+      throw new Error(
+        `Seasonal rate with name '${setSeasonalRateDto.seasonName}' already exists`
+      );
+    }
+
+    const seasonalRate = this.seasonalRateRepository.create({
       ...setSeasonalRateDto,
-      createdAt: new Date().toISOString(),
+      startDate: new Date(setSeasonalRateDto.startDate),
+      endDate: new Date(setSeasonalRateDto.endDate),
+      isActive: true,
+    });
+
+    const savedRate = await this.seasonalRateRepository.save(seasonalRate);
+
+    return {
+      id: savedRate.id,
+      tenantId: savedRate.tenantId,
+      hotelId: savedRate.hotelId,
+      roomTypeId: savedRate.roomTypeId,
+      seasonName: savedRate.seasonName,
+      startDate: savedRate.startDate.toISOString().split('T')[0],
+      endDate: savedRate.endDate.toISOString().split('T')[0],
+      adjustmentType: savedRate.adjustmentType,
+      adjustmentValue: Number(savedRate.adjustmentValue),
+      description: savedRate.description,
+      isActive: savedRate.isActive,
+      createdAt: savedRate.createdAt.toISOString(),
     };
   }
 
@@ -122,53 +197,36 @@ export class BaseRatesService {
   async getSeasonalRates(tenantId: string, hotelId: string, seasonId?: string) {
     this.logger.log(`Getting seasonal rates for tenant ${tenantId}, hotel ${hotelId}, season ${seasonId || 'all'}`);
     
-    // TODO: Implement actual seasonal rate retrieval logic
-    // This would typically involve:
-    // 1. Querying the database for seasonal rates
-    // 2. Filtering by hotel, season, etc.
+    const whereConditions: any = { 
+      tenantId, 
+      hotelId, 
+      isActive: true 
+    };
 
-    // Mock response for now
+    if (seasonId) {
+      whereConditions.id = seasonId;
+    }
+
+    const seasonalRates = await this.seasonalRateRepository.find({
+      where: whereConditions,
+      order: { startDate: 'ASC' },
+    });
+
     return {
       tenantId,
       hotelId,
-      seasonalRates: [
-        {
-          id: '1',
-          seasonName: 'Summer 2025',
-          startDate: '2025-06-01',
-          endDate: '2025-08-31',
-          roomTypeRates: [
-            {
-              roomTypeId: 'standard',
-              adjustmentType: RateAdjustmentType.PERCENTAGE,
-              adjustmentValue: 20, // 20% increase
-            },
-            {
-              roomTypeId: 'deluxe',
-              adjustmentType: RateAdjustmentType.PERCENTAGE,
-              adjustmentValue: 15, // 15% increase
-            },
-          ],
-        },
-        {
-          id: '2',
-          seasonName: 'Winter 2025',
-          startDate: '2025-12-01',
-          endDate: '2025-12-31',
-          roomTypeRates: [
-            {
-              roomTypeId: 'standard',
-              adjustmentType: RateAdjustmentType.PERCENTAGE,
-              adjustmentValue: 30, // 30% increase
-            },
-            {
-              roomTypeId: 'deluxe',
-              adjustmentType: RateAdjustmentType.PERCENTAGE,
-              adjustmentValue: 25, // 25% increase
-            },
-          ],
-        },
-      ],
+      seasonalRates: seasonalRates.map(rate => ({
+        id: rate.id,
+        roomTypeId: rate.roomTypeId,
+        seasonName: rate.seasonName,
+        startDate: rate.startDate.toISOString().split('T')[0],
+        endDate: rate.endDate.toISOString().split('T')[0],
+        adjustmentType: rate.adjustmentType,
+        adjustmentValue: Number(rate.adjustmentValue),
+        description: rate.description,
+        isActive: rate.isActive,
+        createdAt: rate.createdAt.toISOString(),
+      })),
     };
   }
 
@@ -178,115 +236,88 @@ export class BaseRatesService {
   async setChannelRate(setChannelRateDto: SetChannelRateDto) {
     this.logger.log(`Setting channel rate: ${JSON.stringify(setChannelRateDto)}`);
     
-    // TODO: Implement actual channel rate setting logic
-    // This would typically involve:
-    // 1. Validating the channel rate data
-    // 2. Checking for conflicts with existing channel rates
-    // 3. Storing in the database
+    // Check for existing channel rate
+    const existingRate = await this.channelRateRepository.findOne({
+      where: {
+        tenantId: setChannelRateDto.tenantId,
+        hotelId: setChannelRateDto.hotelId,
+        channelName: setChannelRateDto.channelName,
+        isActive: true,
+      },
+    });
 
-    // Mock response for now
-    return {
-      id: '1',
-      ...setChannelRateDto,
-      createdAt: new Date().toISOString(),
-    };
+    if (existingRate) {
+      // Update existing rate
+      Object.assign(existingRate, setChannelRateDto);
+      const savedRate = await this.channelRateRepository.save(existingRate);
+      return this.formatChannelRateResponse(savedRate);
+    } else {
+      // Create new rate
+      const channelRate = this.channelRateRepository.create({
+        ...setChannelRateDto,
+        isActive: true,
+      });
+
+      const savedRate = await this.channelRateRepository.save(channelRate);
+      return this.formatChannelRateResponse(savedRate);
+    }
   }
 
   /**
    * Get channel-specific rates
    */
-  async getChannelRates(tenantId: string, hotelId: string, channelId?: string) {
-    this.logger.log(`Getting channel rates for tenant ${tenantId}, hotel ${hotelId}, channel ${channelId || 'all'}`);
+  async getChannelRates(tenantId: string, hotelId: string, channelName?: string) {
+    this.logger.log(`Getting channel rates for tenant ${tenantId}, hotel ${hotelId}, channel ${channelName || 'all'}`);
     
-    // TODO: Implement actual channel rate retrieval logic
-    // This would typically involve:
-    // 1. Querying the database for channel rates
-    // 2. Filtering by hotel, channel, etc.
+    const whereConditions: any = { 
+      tenantId, 
+      hotelId, 
+      isActive: true 
+    };
 
-    // Mock response for now
+    if (channelName) {
+      whereConditions.channelName = channelName;
+    }
+
+    const channelRates = await this.channelRateRepository.find({
+      where: whereConditions,
+      order: { channelName: 'ASC' },
+    });
+
     return {
       tenantId,
       hotelId,
-      channelRates: [
-        {
-          id: '1',
-          channelId: 'booking.com',
-          channelName: 'Booking.com',
-          roomTypeRates: [
-            {
-              roomTypeId: 'standard',
-              adjustmentType: RateAdjustmentType.PERCENTAGE,
-              adjustmentValue: 5, // 5% increase
-            },
-            {
-              roomTypeId: 'deluxe',
-              adjustmentType: RateAdjustmentType.PERCENTAGE,
-              adjustmentValue: 5, // 5% increase
-            },
-          ],
-        },
-        {
-          id: '2',
-          channelId: 'expedia',
-          channelName: 'Expedia',
-          roomTypeRates: [
-            {
-              roomTypeId: 'standard',
-              adjustmentType: RateAdjustmentType.PERCENTAGE,
-              adjustmentValue: 7, // 7% increase
-            },
-            {
-              roomTypeId: 'deluxe',
-              adjustmentType: RateAdjustmentType.PERCENTAGE,
-              adjustmentValue: 7, // 7% increase
-            },
-          ],
-        },
-      ],
+      channelRates: channelRates.map(rate => this.formatChannelRateResponse(rate)),
     };
   }
 
   /**
-   * Get occupancy-based pricing rules
+   * Get occupancy-based pricing rules from base rates
    */
   async getOccupancyRules(tenantId: string, hotelId: string) {
     this.logger.log(`Getting occupancy rules for tenant ${tenantId}, hotel ${hotelId}`);
     
-    // TODO: Implement actual occupancy rule retrieval logic
-    // This would typically involve:
-    // 1. Querying the database for occupancy rules
-    // 2. Filtering by hotel
+    const baseRates = await this.baseRateRepository.find({
+      where: { 
+        tenantId, 
+        hotelId, 
+        isActive: true 
+      },
+      order: { roomTypeId: 'ASC' },
+    });
 
-    // Mock response for now
+    const occupancyRules = baseRates
+      .filter(rate => rate.occupancyRules)
+      .map(rate => ({
+        id: rate.id,
+        roomTypeId: rate.roomTypeId,
+        occupancyRules: rate.occupancyRules,
+      }));
+
     return {
       tenantId,
       hotelId,
-      occupancyRules: [
-        {
-          id: '1',
-          roomTypeId: 'standard',
-          baseOccupancy: 2,
-          extraPersonFee: 20,
-          childrenPolicy: {
-            maxChildren: 1,
-            childrenFee: 10,
-            infantsNoCharge: true,
-            infantMaxAge: 2,
-          },
-        },
-        {
-          id: '2',
-          roomTypeId: 'deluxe',
-          baseOccupancy: 2,
-          extraPersonFee: 30,
-          childrenPolicy: {
-            maxChildren: 2,
-            childrenFee: 15,
-            infantsNoCharge: true,
-            infantMaxAge: 2,
-          },
-        },
-      ],
+      occupancyRules,
     };
   }
 
@@ -296,83 +327,54 @@ export class BaseRatesService {
   async updateOccupancyRules(updateOccupancyRulesDto: any) {
     this.logger.log(`Updating occupancy rules: ${JSON.stringify(updateOccupancyRulesDto)}`);
     
-    // TODO: Implement actual occupancy rule update logic
-    // This would typically involve:
-    // 1. Validating the occupancy rule data
-    // 2. Updating in the database
+    const baseRate = await this.baseRateRepository.findOne({
+      where: { 
+        id: updateOccupancyRulesDto.baseRateId 
+      },
+    });
 
-    // Mock response for now
+    if (!baseRate) {
+      throw new NotFoundException(`Base rate with ID ${updateOccupancyRulesDto.baseRateId} not found`);
+    }
+
+    baseRate.occupancyRules = updateOccupancyRulesDto.occupancyRules;
+    const savedRate = await this.baseRateRepository.save(baseRate);
+
     return {
-      ...updateOccupancyRulesDto,
-      updatedAt: new Date().toISOString(),
+      id: savedRate.id,
+      roomTypeId: savedRate.roomTypeId,
+      occupancyRules: savedRate.occupancyRules,
+      updatedAt: savedRate.updatedAt.toISOString(),
     };
   }
 
   /**
-   * Get length-of-stay pricing rules
+   * Get length-of-stay pricing rules from base rates
    */
   async getLengthOfStayRules(tenantId: string, hotelId: string) {
     this.logger.log(`Getting length-of-stay rules for tenant ${tenantId}, hotel ${hotelId}`);
     
-    // TODO: Implement actual length-of-stay rule retrieval logic
-    // This would typically involve:
-    // 1. Querying the database for length-of-stay rules
-    // 2. Filtering by hotel
+    const baseRates = await this.baseRateRepository.find({
+      where: { 
+        tenantId, 
+        hotelId, 
+        isActive: true 
+      },
+      order: { roomTypeId: 'ASC' },
+    });
 
-    // Mock response for now
+    const lengthOfStayRules = baseRates
+      .filter(rate => rate.lengthOfStayRules)
+      .map(rate => ({
+        id: rate.id,
+        roomTypeId: rate.roomTypeId,
+        lengthOfStayRules: rate.lengthOfStayRules,
+      }));
+
     return {
       tenantId,
       hotelId,
-      lengthOfStayRules: [
-        {
-          id: '1',
-          roomTypeId: 'standard',
-          rules: [
-            {
-              minNights: 3,
-              maxNights: 6,
-              discountType: RateAdjustmentType.PERCENTAGE,
-              discountValue: 5, // 5% discount
-            },
-            {
-              minNights: 7,
-              maxNights: 13,
-              discountType: RateAdjustmentType.PERCENTAGE,
-              discountValue: 10, // 10% discount
-            },
-            {
-              minNights: 14,
-              maxNights: null, // No upper limit
-              discountType: RateAdjustmentType.PERCENTAGE,
-              discountValue: 15, // 15% discount
-            },
-          ],
-        },
-        {
-          id: '2',
-          roomTypeId: 'deluxe',
-          rules: [
-            {
-              minNights: 3,
-              maxNights: 6,
-              discountType: RateAdjustmentType.PERCENTAGE,
-              discountValue: 5, // 5% discount
-            },
-            {
-              minNights: 7,
-              maxNights: 13,
-              discountType: RateAdjustmentType.PERCENTAGE,
-              discountValue: 10, // 10% discount
-            },
-            {
-              minNights: 14,
-              maxNights: null, // No upper limit
-              discountType: RateAdjustmentType.PERCENTAGE,
-              discountValue: 15, // 15% discount
-            },
-          ],
-        },
-      ],
+      lengthOfStayRules,
     };
   }
 
@@ -382,15 +384,67 @@ export class BaseRatesService {
   async updateLengthOfStayRules(updateLengthOfStayRulesDto: any) {
     this.logger.log(`Updating length-of-stay rules: ${JSON.stringify(updateLengthOfStayRulesDto)}`);
     
-    // TODO: Implement actual length-of-stay rule update logic
-    // This would typically involve:
-    // 1. Validating the length-of-stay rule data
-    // 2. Updating in the database
+    const baseRate = await this.baseRateRepository.findOne({
+      where: { 
+        id: updateLengthOfStayRulesDto.baseRateId 
+      },
+    });
 
-    // Mock response for now
+    if (!baseRate) {
+      throw new NotFoundException(`Base rate with ID ${updateLengthOfStayRulesDto.baseRateId} not found`);
+    }
+
+    baseRate.lengthOfStayRules = updateLengthOfStayRulesDto.lengthOfStayRules;
+    const savedRate = await this.baseRateRepository.save(baseRate);
+
     return {
-      ...updateLengthOfStayRulesDto,
-      updatedAt: new Date().toISOString(),
+      id: savedRate.id,
+      roomTypeId: savedRate.roomTypeId,
+      lengthOfStayRules: savedRate.lengthOfStayRules,
+      updatedAt: savedRate.updatedAt.toISOString(),
+    };
+  }
+
+  // Helper methods
+  private formatBaseRateResponse(rate: BaseRate) {
+    return {
+      id: rate.id,
+      tenantId: rate.tenantId,
+      hotelId: rate.hotelId,
+      roomTypeId: rate.roomTypeId,
+      basePrice: Number(rate.basePrice),
+      mondayPrice: rate.mondayPrice ? Number(rate.mondayPrice) : null,
+      tuesdayPrice: rate.tuesdayPrice ? Number(rate.tuesdayPrice) : null,
+      wednesdayPrice: rate.wednesdayPrice ? Number(rate.wednesdayPrice) : null,
+      thursdayPrice: rate.thursdayPrice ? Number(rate.thursdayPrice) : null,
+      fridayPrice: rate.fridayPrice ? Number(rate.fridayPrice) : null,
+      saturdayPrice: rate.saturdayPrice ? Number(rate.saturdayPrice) : null,
+      sundayPrice: rate.sundayPrice ? Number(rate.sundayPrice) : null,
+      startDate: rate.startDate.toISOString().split('T')[0],
+      endDate: rate.endDate.toISOString().split('T')[0],
+      occupancyRules: rate.occupancyRules,
+      lengthOfStayRules: rate.lengthOfStayRules,
+      isActive: rate.isActive,
+      createdAt: rate.createdAt.toISOString(),
+      updatedAt: rate.updatedAt.toISOString(),
+    };
+  }
+
+  private formatChannelRateResponse(rate: ChannelRate) {
+    return {
+      id: rate.id,
+      tenantId: rate.tenantId,
+      hotelId: rate.hotelId,
+      roomTypeId: rate.roomTypeId,
+      channelName: rate.channelName,
+      startDate: rate.startDate.toISOString().split('T')[0],
+      endDate: rate.endDate.toISOString().split('T')[0],
+      adjustmentType: rate.adjustmentType,
+      adjustmentValue: Number(rate.adjustmentValue),
+      description: rate.description,
+      isActive: rate.isActive,
+      createdAt: rate.createdAt.toISOString(),
+      updatedAt: rate.updatedAt.toISOString(),
     };
   }
 }

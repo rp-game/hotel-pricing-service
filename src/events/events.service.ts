@@ -3,10 +3,19 @@ import { BookingCreatedEventDto } from './dto/booking-created-event.dto';
 import { BookingCancelledEventDto } from './dto/booking-cancelled-event.dto';
 import { InventoryUpdatedEventDto } from './dto/inventory-updated-event.dto';
 import { OccupancyChangedEventDto } from './dto/occupancy-changed-event.dto';
+import { OccupancyDataRepository, BaseRateRepository, DynamicPricingRuleRepository } from 'src/database/repositories';
+import { YieldManagementService } from '../yield-management/yield-management.service';
 
 @Injectable()
 export class EventsService {
   private readonly logger = new Logger(EventsService.name);
+
+  constructor(
+    private readonly occupancyDataRepository: OccupancyDataRepository,
+    private readonly baseRateRepository: BaseRateRepository,
+    private readonly dynamicPricingRuleRepository: DynamicPricingRuleRepository,
+    private readonly yieldManagementService: YieldManagementService,
+  ) {}
 
   /**
    * Handle booking created event
@@ -16,23 +25,110 @@ export class EventsService {
   async handleBookingCreatedEvent(eventData: BookingCreatedEventDto) {
     this.logger.log(`Handling booking created event: ${JSON.stringify(eventData)}`);
     
-    // TODO: Implement actual event handling logic
-    // This would typically involve:
-    // 1. Updating occupancy data for the affected dates
-    // 2. Triggering dynamic pricing adjustments if needed
-    // 3. Updating analytics data
-
-    // Mock response for now
-    return {
-      received: true,
-      eventType: 'booking-created',
-      eventId: eventData.eventId,
-      processed: true,
-      actions: [
-        'Updated occupancy data',
-        'Adjusted dynamic pricing based on new occupancy levels',
-      ],
-    };
+    try {
+      const actions = [];
+      const { tenantId, hotelId, checkInDate, checkOutDate, numberOfGuests, rooms } = eventData;
+      
+      // Calculate nights between check-in and check-out
+      const checkIn = new Date(checkInDate);
+      const checkOut = new Date(checkOutDate);
+      const nights = Math.ceil((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
+      
+      // Update occupancy data for each night and each room type
+      for (const room of rooms) {
+        for (let i = 0; i < nights; i++) {
+          const currentDate = new Date(checkIn);
+          currentDate.setDate(checkIn.getDate() + i);
+          
+          // Find existing occupancy data for this date
+          const existingOccupancy = await this.occupancyDataRepository.findByDateAndRoomType(
+            hotelId,
+            currentDate,
+            room.roomTypeId
+          );
+        
+          if (existingOccupancy) {
+            // Update existing occupancy data
+            const newOccupiedRooms = existingOccupancy.occupiedRooms + room.roomCount;
+            const newOccupancyPercentage = existingOccupancy.totalRooms > 0 
+              ? (newOccupiedRooms / existingOccupancy.totalRooms) * 100 
+              : 0;
+            
+            await this.occupancyDataRepository.update(existingOccupancy.id, {
+              occupiedRooms: newOccupiedRooms,
+              occupancyPercentage: newOccupancyPercentage,
+              updatedAt: new Date(),
+            });
+            
+            actions.push(`Updated occupancy for ${currentDate.toISOString().split('T')[0]} (${room.roomTypeId}): ${newOccupancyPercentage.toFixed(1)}%`);
+          } else {
+            // Create new occupancy record if none exists
+            await this.occupancyDataRepository.create({
+              tenantId,
+              hotelId,
+              roomTypeId: room.roomTypeId,
+              date: currentDate,
+              totalRooms: 10, // Default total rooms - should be fetched from room inventory
+              occupiedRooms: room.roomCount,
+              occupancyPercentage: (room.roomCount / 10) * 100,
+            });
+            
+            actions.push(`Created occupancy record for ${currentDate.toISOString().split('T')[0]} (${room.roomTypeId}): ${((room.roomCount / 10) * 100).toFixed(1)}%`);
+          }
+        }
+        
+        // Check if dynamic pricing adjustments are needed for this room type
+        const occupancyData = await this.occupancyDataRepository.findByDateAndRoomType(
+          hotelId,
+          new Date(checkInDate),
+          room.roomTypeId
+        );
+        
+        if (occupancyData && occupancyData.occupancyPercentage > 75) {
+          // Trigger dynamic pricing adjustment for high occupancy
+          const pricingRules = await this.dynamicPricingRuleRepository.findByRuleType(
+            hotelId,
+            'occupancy',
+            room.roomTypeId
+          );
+          
+          if (pricingRules.length > 0) {
+            actions.push(`High occupancy detected (${occupancyData.occupancyPercentage.toFixed(1)}%) - dynamic pricing rules may apply`);
+          }
+        }
+        
+        // Publish rate changed event if needed
+        if (occupancyData && occupancyData.occupancyPercentage > 80) {
+          await this.publishRateChangedEvent(tenantId, hotelId, room.roomTypeId, {
+            startDate: checkIn.toISOString(),
+            endDate: checkOut.toISOString(),
+          });
+          actions.push('Published rate changed event due to high occupancy');
+        }
+      }
+      
+      return {
+        received: true,
+        eventType: 'booking-created',
+        eventId: eventData.eventId,
+        processed: true,
+        actions,
+        occupancyImpact: {
+          affectedDates: nights,
+          roomsProcessed: rooms.length,
+        },
+      };
+    } catch (error) {
+      this.logger.error('Failed to handle booking created event:', error);
+      return {
+        received: true,
+        eventType: 'booking-created',
+        eventId: eventData.eventId,
+        processed: false,
+        error: error.message,
+        actions: [],
+      };
+    }
   }
 
   /**
@@ -43,23 +139,100 @@ export class EventsService {
   async handleBookingCancelledEvent(eventData: BookingCancelledEventDto) {
     this.logger.log(`Handling booking cancelled event: ${JSON.stringify(eventData)}`);
     
-    // TODO: Implement actual event handling logic
-    // This would typically involve:
-    // 1. Updating occupancy data for the affected dates
-    // 2. Triggering dynamic pricing adjustments if needed
-    // 3. Updating analytics data
-
-    // Mock response for now
-    return {
-      received: true,
-      eventType: 'booking-cancelled',
-      eventId: eventData.eventId,
-      processed: true,
-      actions: [
-        'Updated occupancy data',
-        'Adjusted dynamic pricing based on new occupancy levels',
-      ],
-    };
+    try {
+      const actions = [];
+      const { tenantId, hotelId, checkInDate, checkOutDate, bookingId, roomTypeIds } = eventData;
+      
+      // Calculate nights between check-in and check-out
+      const checkIn = new Date(checkInDate);
+      const checkOut = new Date(checkOutDate);
+      const nights = Math.ceil((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
+      
+      // Update occupancy data for each night and each room type (decrease occupancy)
+      for (const roomTypeId of roomTypeIds) {
+        for (let i = 0; i < nights; i++) {
+          const currentDate = new Date(checkIn);
+          currentDate.setDate(checkIn.getDate() + i);
+          
+          // Find existing occupancy data for this date
+          const existingOccupancy = await this.occupancyDataRepository.findByDateAndRoomType(
+            hotelId,
+            currentDate,
+            roomTypeId
+          );
+        
+          if (existingOccupancy && existingOccupancy.occupiedRooms > 0) {
+            // Update existing occupancy data (decrease occupied rooms)
+            const newOccupiedRooms = Math.max(0, existingOccupancy.occupiedRooms - 1);
+            const newOccupancyPercentage = existingOccupancy.totalRooms > 0 
+              ? (newOccupiedRooms / existingOccupancy.totalRooms) * 100 
+              : 0;
+            
+            await this.occupancyDataRepository.update(existingOccupancy.id, {
+              occupiedRooms: newOccupiedRooms,
+              occupancyPercentage: newOccupancyPercentage,
+              updatedAt: new Date(),
+            });
+            
+            actions.push(`Updated occupancy for ${currentDate.toISOString().split('T')[0]} (${roomTypeId}): ${newOccupancyPercentage.toFixed(1)}%`);
+          } else {
+            actions.push(`No occupancy data found for ${currentDate.toISOString().split('T')[0]} (${roomTypeId}) or already at zero occupancy`);
+          }
+        }
+        
+        // Check if dynamic pricing adjustments are needed based on new (lower) occupancy levels
+        const occupancyData = await this.occupancyDataRepository.findByDateAndRoomType(
+          hotelId,
+          checkIn,
+          roomTypeId
+        );
+        
+        if (occupancyData && occupancyData.occupancyPercentage < 50) {
+          // Trigger dynamic pricing adjustment for low occupancy
+          const pricingRules = await this.dynamicPricingRuleRepository.findByRuleType(
+            hotelId,
+            'occupancy',
+            roomTypeId
+          );
+        
+          if (pricingRules.length > 0) {
+            actions.push(`Low occupancy detected (${occupancyData.occupancyPercentage.toFixed(1)}%) for ${roomTypeId} - dynamic pricing rules may apply`);
+          }
+        }
+        
+        // Publish rate changed event if occupancy dropped significantly
+        if (occupancyData && occupancyData.occupancyPercentage < 40) {
+          await this.publishRateChangedEvent(tenantId, hotelId, roomTypeId, {
+            startDate: checkIn.toISOString(),
+            endDate: checkOut.toISOString(),
+          });
+          actions.push(`Published rate changed event due to low occupancy for ${roomTypeId}`);
+        }
+      }
+      
+      return {
+        received: true,
+        eventType: 'booking-cancelled',
+        eventId: eventData.eventId,
+        processed: true,
+        actions,
+        occupancyImpact: {
+          affectedDates: nights,
+          roomTypeIds,
+          bookingId,
+        },
+      };
+    } catch (error) {
+      this.logger.error('Failed to handle booking cancelled event:', error);
+      return {
+        received: true,
+        eventType: 'booking-cancelled',
+        eventId: eventData.eventId,
+        processed: false,
+        error: error.message,
+        actions: [],
+      };
+    }
   }
 
   /**
@@ -70,24 +243,69 @@ export class EventsService {
   async handleInventoryUpdatedEvent(eventData: InventoryUpdatedEventDto) {
     this.logger.log(`Handling inventory updated event: ${JSON.stringify(eventData)}`);
     
-    // TODO: Implement actual event handling logic
-    // This would typically involve:
-    // 1. Updating inventory data for the affected room types
-    // 2. Recalculating availability percentages
-    // 3. Triggering dynamic pricing adjustments if needed
-
-    // Mock response for now
-    return {
-      received: true,
-      eventType: 'inventory-updated',
-      eventId: eventData.eventId,
-      processed: true,
-      actions: [
-        'Updated inventory data',
-        'Recalculated availability percentages',
-        'Adjusted dynamic pricing based on new inventory levels',
-      ],
-    };
+    try {
+      const actions = [];
+      const { tenantId, hotelId, startDate, endDate, inventory } = eventData;
+      
+      // Process each date's inventory updates
+      for (const dateInventory of inventory) {
+        const currentDate = new Date(dateInventory.date);
+        
+        for (const roomType of dateInventory.roomTypes) {
+          // Update occupancy data to reflect new total room count
+          const occupancyRecords = await this.occupancyDataRepository.findByDateRange(
+            hotelId,
+            roomType.roomTypeId,
+            currentDate,
+            currentDate
+          );
+          
+          for (const record of occupancyRecords) {
+            const newOccupancyPercentage = roomType.totalRooms > 0 
+              ? (record.occupiedRooms / roomType.totalRooms) * 100 
+              : 0;
+            
+            await this.occupancyDataRepository.update(record.id, {
+              totalRooms: roomType.totalRooms,
+              occupancyPercentage: newOccupancyPercentage,
+              updatedAt: new Date(),
+            });
+            
+            actions.push(`Updated occupancy for ${record.date.toISOString().split('T')[0]} (${roomType.roomTypeName}): ${newOccupancyPercentage.toFixed(1)}%`);
+          }
+          
+          // Check if dynamic pricing adjustments are needed
+          if (occupancyRecords.length > 0) {
+            const record = occupancyRecords[0];
+            if (record.occupancyPercentage > 85 || record.occupancyPercentage < 30) {
+              actions.push(`Inventory change may trigger dynamic pricing adjustments for ${roomType.roomTypeName} (occupancy: ${record.occupancyPercentage.toFixed(1)}%)`);
+            }
+          }
+        }
+      }
+      
+      return {
+        received: true,
+        eventType: 'inventory-updated',
+        eventId: eventData.eventId,
+        processed: true,
+        actions,
+        inventoryImpact: {
+          dateRange: `${startDate} to ${endDate}`,
+          processedInventoryUpdates: actions.filter(a => a.includes('Updated occupancy')).length,
+        },
+      };
+    } catch (error) {
+      this.logger.error('Failed to handle inventory updated event:', error);
+      return {
+        received: true,
+        eventType: 'inventory-updated',
+        eventId: eventData.eventId,
+        processed: false,
+        error: error.message,
+        actions: [],
+      };
+    }
   }
 
   /**
@@ -98,23 +316,95 @@ export class EventsService {
   async handleOccupancyChangedEvent(eventData: OccupancyChangedEventDto) {
     this.logger.log(`Handling occupancy changed event: ${JSON.stringify(eventData)}`);
     
-    // TODO: Implement actual event handling logic
-    // This would typically involve:
-    // 1. Updating occupancy data for the affected dates and room types
-    // 2. Triggering dynamic pricing adjustments based on occupancy rules
-    // 3. Updating analytics data
-
-    // Mock response for now
-    return {
-      received: true,
-      eventType: 'occupancy-changed',
-      eventId: eventData.eventId,
-      processed: true,
-      actions: [
-        'Updated occupancy data',
-        'Adjusted dynamic pricing based on new occupancy levels',
-      ],
-    };
+    try {
+      const actions = [];
+      const { tenantId, hotelId, startDate, endDate, occupancy } = eventData;
+      
+      // Process each date's occupancy updates
+      for (const dateOccupancy of occupancy) {
+        const dateObj = new Date(dateOccupancy.date);
+        
+        for (const roomType of dateOccupancy.roomTypes) {
+          // Update occupancy data for the specific date and room type
+          const existingOccupancy = await this.occupancyDataRepository.findByDateAndRoomType(
+            hotelId,
+            dateObj,
+            roomType.roomTypeId
+          );
+          
+          if (existingOccupancy) {
+            // Update existing occupancy record
+            await this.occupancyDataRepository.update(existingOccupancy.id, {
+              occupiedRooms: roomType.occupiedRooms,
+              totalRooms: roomType.totalRooms,
+              occupancyPercentage: roomType.occupancyPercentage,
+              updatedAt: new Date(),
+            });
+            
+            actions.push(`Updated occupancy for ${dateOccupancy.date} (${roomType.roomTypeName}): ${roomType.occupancyPercentage.toFixed(1)}%`);
+          } else {
+            // Create new occupancy record
+            await this.occupancyDataRepository.create({
+              tenantId,
+              hotelId,
+              roomTypeId: roomType.roomTypeId,
+              date: dateObj,
+              occupiedRooms: roomType.occupiedRooms,
+              totalRooms: roomType.totalRooms,
+              occupancyPercentage: roomType.occupancyPercentage,
+            });
+            
+            actions.push(`Created occupancy record for ${dateOccupancy.date} (${roomType.roomTypeName}): ${roomType.occupancyPercentage.toFixed(1)}%`);
+          }
+          
+          // Check if dynamic pricing adjustments are needed
+          const pricingRules = await this.dynamicPricingRuleRepository.findByRuleType(
+            hotelId,
+            'occupancy',
+            roomType.roomTypeId
+          );
+      
+          for (const rule of pricingRules) {
+            const ruleConfig = rule.ruleConfig;
+            if (roomType.occupancyPercentage >= ruleConfig.minOccupancy && 
+                roomType.occupancyPercentage <= ruleConfig.maxOccupancy) {
+              actions.push(`Occupancy-based pricing rule triggered for ${roomType.roomTypeName}: ${rule.adjustmentType} ${rule.adjustmentValue}%`);
+            }
+          }
+          
+          // Publish rate changed event if occupancy hits certain thresholds
+          if (roomType.occupancyPercentage > 80 || roomType.occupancyPercentage < 30) {
+            await this.publishRateChangedEvent(tenantId, hotelId, roomType.roomTypeId, {
+              startDate: dateOccupancy.date,
+              endDate: dateOccupancy.date,
+            });
+            actions.push(`Published rate changed event due to ${roomType.occupancyPercentage > 80 ? 'high' : 'low'} occupancy`);
+          }
+        }
+      }
+      
+      return {
+        received: true,
+        eventType: 'occupancy-changed',
+        eventId: eventData.eventId,
+        processed: true,
+        actions,
+        occupancyImpact: {
+          dateRange: `${startDate} to ${endDate}`,
+          processedOccupancyRecords: actions.filter(a => a.includes('occupancy')).length,
+        },
+      };
+    } catch (error) {
+      this.logger.error('Failed to handle occupancy changed event:', error);
+      return {
+        received: true,
+        eventType: 'occupancy-changed',
+        eventId: eventData.eventId,
+        processed: false,
+        error: error.message,
+        actions: [],
+      };
+    }
   }
 
   /**

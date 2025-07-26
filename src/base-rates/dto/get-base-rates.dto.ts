@@ -17,8 +17,13 @@ export class GetBaseRatesDto {
   @IsString()
   roomTypeId?: string;
 
-  @ApiPropertyOptional({ description: 'Effective date (YYYY-MM-DD)', example: '2025-06-01' })
+  @ApiPropertyOptional({ description: 'Start date (YYYY-MM-DD)', example: '2025-06-01' })
   @IsOptional()
   @IsString()
-  effectiveDate?: string;
+  startDate?: string;
+
+  @ApiPropertyOptional({ description: 'End date (YYYY-MM-DD)', example: '2025-06-30' })
+  @IsOptional()
+  @IsString()
+  endDate?: string;
 }
