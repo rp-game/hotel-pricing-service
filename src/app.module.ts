@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ClientsModule, Transport } from '@nestjs/microservices';
 import { RatesModule } from './rates/rates.module';
 import { PromotionsModule } from './promotions/promotions.module';
 import { BaseRatesModule } from './base-rates/base-rates.module';
@@ -18,6 +19,18 @@ import * as entities from './database/entities';
     ConfigModule.forRoot({
       isGlobal: true, // Makes ConfigModule available globally
     }),
+    ClientsModule.registerAsync([
+      {
+        name: 'PRICING_SERVICE',
+        inject: [ConfigService],
+        useFactory: (configService: ConfigService) => ({
+          transport: Transport.NATS,
+          options: {
+            servers: [configService.get<string>('NATS_URL', 'nats://nats:4222')],
+          },
+        }),
+      },
+    ]),
     DatabaseModule,
     RatesModule,
     PromotionsModule,

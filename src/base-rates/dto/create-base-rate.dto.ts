@@ -45,15 +45,15 @@ export class CreateBaseRateDto {
   @Min(1)
   maxOccupancy?: number;
 
-  @ApiProperty({ description: 'Effective from date (YYYY-MM-DD)', example: '2025-01-01' })
+  @ApiProperty({ description: 'Start date (YYYY-MM-DD)', example: '2025-01-01' })
   @IsDateString()
   @IsNotEmpty()
-  effectiveFrom: string;
+  startDate: string;
 
-  @ApiProperty({ description: 'Effective to date (YYYY-MM-DD)', example: '2025-12-31' })
+  @ApiProperty({ description: 'End date (YYYY-MM-DD)', example: '2025-12-31' })
   @IsDateString()
   @IsNotEmpty()
-  effectiveTo: string;
+  endDate: string;
 
   @ApiPropertyOptional({ description: 'Day of week pricing', type: 'object', example: {
     monday: 100,

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { RatesController } from './rates.controller';
+import { RatesNatsController } from './rates-nats.controller';
 import { RatesService } from './rates.service';
 import { BaseRate } from '../database/entities/base-rate.entity';
 import { SeasonalRate } from '../database/entities/seasonal-rate.entity';
@@ -14,7 +15,7 @@ import { YieldManagementModule } from '../yield-management/yield-management.modu
     TypeOrmModule.forFeature([BaseRate, SeasonalRate, DynamicPricingRule, OccupancyData, Promotion]),
     YieldManagementModule,
   ],
-  controllers: [RatesController],
+  controllers: [RatesController, RatesNatsController],
   providers: [RatesService],
   exports: [RatesService],
 })

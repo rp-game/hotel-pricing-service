@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsArray, IsDateString, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID } from 'class-validator';
-import { DiscountType } from 'src/common/enums/discount-type.enum';
+import { RateAdjustmentType } from 'src/common/enums/rate-adjustment-type.enum';
 
 export class CreatePromotionDto {
   @ApiProperty({ description: 'Tenant ID', example: '123e4567-e89b-12d3-a456-426614174000' })
@@ -28,55 +28,60 @@ export class CreatePromotionDto {
   @IsNotEmpty()
   description: string;
 
-  @ApiProperty({ description: 'Discount type', enum: DiscountType, example: DiscountType.PERCENTAGE })
-  @IsEnum(DiscountType)
+  @ApiProperty({ description: 'Discount type', enum: RateAdjustmentType, example: RateAdjustmentType.PERCENTAGE })
+  @IsEnum(RateAdjustmentType)
   @IsNotEmpty()
-  discountType: DiscountType;
+  discountType: RateAdjustmentType;
 
   @ApiProperty({ description: 'Discount value (percentage or fixed amount)', example: 20 })
   @IsNumber()
   @IsNotEmpty()
   discountValue: number;
 
-  @ApiProperty({ description: 'Valid from date (YYYY-MM-DD)', example: '2025-06-01' })
+  @ApiProperty({ description: 'Start date (YYYY-MM-DD)', example: '2025-06-01' })
   @IsDateString()
   @IsNotEmpty()
-  validFrom: string;
+  startDate: string;
 
-  @ApiProperty({ description: 'Valid to date (YYYY-MM-DD)', example: '2025-08-31' })
+  @ApiProperty({ description: 'End date (YYYY-MM-DD)', example: '2025-08-31' })
   @IsDateString()
   @IsNotEmpty()
-  validTo: string;
+  endDate: string;
 
   @ApiPropertyOptional({ description: 'Minimum stay in nights', example: 2 })
   @IsOptional()
   @IsNumber()
-  minStay?: number;
+  minimumStay?: number;
 
   @ApiPropertyOptional({ description: 'Maximum stay in nights', example: 14 })
   @IsOptional()
   @IsNumber()
-  maxStay?: number;
+  maximumStay?: number;
 
   @ApiPropertyOptional({ description: 'Minimum booking amount', example: 500 })
   @IsOptional()
   @IsNumber()
   minAmount?: number;
 
-  @ApiPropertyOptional({ description: 'Days in advance for booking', example: 30 })
+  @ApiPropertyOptional({ description: 'Minimum days in advance for booking', example: 30 })
   @IsOptional()
   @IsNumber()
-  advanceBookingDays?: number;
+  minimumAdvanceBookingDays?: number;
+
+  @ApiPropertyOptional({ description: 'Maximum days in advance for booking', example: 365 })
+  @IsOptional()
+  @IsNumber()
+  maximumAdvanceBookingDays?: number;
 
   @ApiPropertyOptional({ description: 'Applicable room types (use "all" for all types)', example: ['standard', 'deluxe'] })
   @IsOptional()
   @IsArray()
-  roomTypes?: string[];
+  applicableRoomTypes?: string[];
 
   @ApiPropertyOptional({ description: 'Maximum usage count', example: 100 })
   @IsOptional()
   @IsNumber()
-  maxUsage?: number;
+  usageLimit?: number;
 
   @ApiPropertyOptional({ description: 'Maximum usage per customer', example: 1 })
   @IsOptional()
