@@ -1,4 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Inject } from '@nestjs/common';
+import { ClientProxy } from '@nestjs/microservices';
+import { firstValueFrom } from 'rxjs';
 import { BookingCreatedEventDto } from './dto/booking-created-event.dto';
 import { BookingCancelledEventDto } from './dto/booking-cancelled-event.dto';
 import { InventoryUpdatedEventDto } from './dto/inventory-updated-event.dto';
@@ -15,6 +17,7 @@ export class EventsService {
     private readonly baseRateRepository: BaseRateRepository,
     private readonly dynamicPricingRuleRepository: DynamicPricingRuleRepository,
     private readonly yieldManagementService: YieldManagementService,
+    @Inject('EVENT_BUS') private eventBusClient: ClientProxy,
   ) {}
 
   /**
@@ -415,33 +418,30 @@ export class EventsService {
   async publishRateChangedEvent(tenantId: string, hotelId: string, roomTypeId: string, dateRange: { startDate: string; endDate: string }) {
     this.logger.log(`Publishing rate changed event for tenant ${tenantId}, hotel ${hotelId}, roomType ${roomTypeId}, dates ${dateRange.startDate} to ${dateRange.endDate}`);
     
-    // TODO: Implement actual event publishing logic
-    // This would typically involve:
-    // 1. Creating an event payload
-    // 2. Publishing to a message broker or event bus
-    // 3. Logging the event
+    try {
+      // Create an event payload
+      const eventPayload = {
+        eventType: 'rate-changed',
+        eventId: `rate-changed-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        tenantId,
+        hotelId,
+        roomTypeId,
+        dateRange,
+        source: 'pricing-service'
+      };
 
-    // Mock implementation for now
-    const eventPayload = {
-      eventType: 'rate-changed',
-      eventId: `rate-changed-${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      tenantId,
-      hotelId,
-      roomTypeId,
-      dateRange,
-    };
+      // Publish to NATS message broker
+      await firstValueFrom(
+        this.eventBusClient.emit('pricing.rate_changed', eventPayload)
+      );
 
-    this.logger.log(`Event payload: ${JSON.stringify(eventPayload)}`);
-    
-    // In a real implementation, this would publish to a message broker
-    // For example: await this.messageBroker.publish('rate-changed', eventPayload);
-    
-    return {
-      published: true,
-      eventType: 'rate-changed',
-      eventId: eventPayload.eventId,
-    };
+      this.logger.log(`Successfully published rate changed event: ${eventPayload.eventId}`);
+      return eventPayload;
+    } catch (error) {
+      this.logger.error(`Failed to publish rate changed event: ${error.message}`, error.stack);
+      throw error;
+    }
   }
 
   /**
@@ -452,32 +452,29 @@ export class EventsService {
   async publishPromotionCreatedEvent(tenantId: string, hotelId: string, promotionId: string, promotionDetails: any) {
     this.logger.log(`Publishing promotion created event for tenant ${tenantId}, hotel ${hotelId}, promotion ${promotionId}`);
     
-    // TODO: Implement actual event publishing logic
-    // This would typically involve:
-    // 1. Creating an event payload
-    // 2. Publishing to a message broker or event bus
-    // 3. Logging the event
+    try {
+      // Create an event payload
+      const eventPayload = {
+        eventType: 'promotion-created',
+        eventId: `promotion-created-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        tenantId,
+        hotelId,
+        promotionId,
+        promotionDetails,
+        source: 'pricing-service'
+      };
 
-    // Mock implementation for now
-    const eventPayload = {
-      eventType: 'promotion-created',
-      eventId: `promotion-created-${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      tenantId,
-      hotelId,
-      promotionId,
-      promotionDetails,
-    };
+      // Publish to NATS message broker
+      await firstValueFrom(
+        this.eventBusClient.emit('pricing.promotion_created', eventPayload)
+      );
 
-    this.logger.log(`Event payload: ${JSON.stringify(eventPayload)}`);
-    
-    // In a real implementation, this would publish to a message broker
-    // For example: await this.messageBroker.publish('promotion-created', eventPayload);
-    
-    return {
-      published: true,
-      eventType: 'promotion-created',
-      eventId: eventPayload.eventId,
-    };
+      this.logger.log(`Successfully published promotion created event: ${eventPayload.eventId}`);
+      return eventPayload;
+    } catch (error) {
+      this.logger.error(`Failed to publish promotion created event: ${error.message}`, error.stack);
+      throw error;
+    }
   }
 }

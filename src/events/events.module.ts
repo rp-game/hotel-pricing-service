@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ClientsModule, Transport } from '@nestjs/microservices';
 import { EventsService } from './events.service';
 import { EventsController } from './events.controller';
 import { OccupancyData } from 'src/database/entities/occupancy-data.entity';
@@ -12,6 +13,15 @@ import { YieldManagementModule } from '../yield-management/yield-management.modu
   imports: [
     TypeOrmModule.forFeature([OccupancyData, BaseRate, DynamicPricingRule]),
     YieldManagementModule,
+    ClientsModule.register([
+      {
+        name: 'EVENT_BUS',
+        transport: Transport.NATS,
+        options: {
+          servers: [process.env.NATS_URL || 'nats://nats:4222'],
+        },
+      },
+    ]),
   ],
   controllers: [EventsController],
   providers: [
