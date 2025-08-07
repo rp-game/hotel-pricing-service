@@ -907,38 +907,80 @@ export class RatesService {
   }
 
   /**
-   * Update specific rate by ID
+   * Update specific rate by ID (or create new if not found)
    */
-  async updateRateById(id: string, updateRateDto: UpdateRateDto) {
-    this.logger.log(`Updating rate ${id}: ${JSON.stringify(updateRateDto)}`);
+  async updateRateById(roomTypeIdOrId: string, updateRateDto: UpdateRateDto) {
+    this.logger.log(`Updating rate ${roomTypeIdOrId}: ${JSON.stringify(updateRateDto)}`);
     
     try {
-      const existingRate = await this.baseRateRepository.findOne({
-        where: { id, tenantId: updateRateDto.tenantId },
+      // First try to find by primary key ID
+      let existingRate = await this.baseRateRepository.findOne({
+        where: { id: roomTypeIdOrId, tenantId: updateRateDto.tenantId },
       });
       
+      // If not found by ID, try to find by roomTypeId (most common case from frontend)
       if (!existingRate) {
-        throw new Error(`Rate not found with ID: ${id}`);
+        existingRate = await this.baseRateRepository.findOne({
+          where: { 
+            roomTypeId: roomTypeIdOrId, 
+            tenantId: updateRateDto.tenantId,
+            isActive: true,
+          },
+          order: { createdAt: 'DESC' }, // Get the most recent rate
+        });
       }
       
-      // Update rate properties
-      Object.assign(existingRate, {
-        roomTypeId: updateRateDto.roomTypeId || existingRate.roomTypeId,
-        basePrice: updateRateDto.baseRate || existingRate.basePrice,
-        startDate: updateRateDto.effectiveFrom ? new Date(updateRateDto.effectiveFrom) : existingRate.startDate,
-        endDate: updateRateDto.effectiveTo ? new Date(updateRateDto.effectiveTo) : existingRate.endDate,
-        weekdayRate: updateRateDto.weekdayRate,
-        weekendRate: updateRateDto.weekendRate,
-        updatedAt: new Date(),
-      });
-      
-      const updatedRate = await this.baseRateRepository.save(existingRate);
-      
-      return {
-        success: true,
-        message: 'Rate updated successfully',
-        rate: updatedRate,
-      };
+      if (existingRate) {
+        // Update existing rate
+        Object.assign(existingRate, {
+          roomTypeId: updateRateDto.roomTypeId || existingRate.roomTypeId,
+          basePrice: updateRateDto.baseRate || existingRate.basePrice,
+          startDate: updateRateDto.effectiveFrom ? new Date(updateRateDto.effectiveFrom) : existingRate.startDate,
+          endDate: updateRateDto.effectiveTo ? new Date(updateRateDto.effectiveTo) : existingRate.endDate,
+          mondayPrice: updateRateDto.weekdayRate,
+          tuesdayPrice: updateRateDto.weekdayRate,
+          wednesdayPrice: updateRateDto.weekdayRate,
+          thursdayPrice: updateRateDto.weekdayRate,
+          fridayPrice: updateRateDto.weekdayRate,
+          saturdayPrice: updateRateDto.weekendRate,
+          sundayPrice: updateRateDto.weekendRate,
+          updatedAt: new Date(),
+        });
+        
+        const updatedRate = await this.baseRateRepository.save(existingRate);
+        
+        return {
+          success: true,
+          message: 'Rate updated successfully',
+          rate: updatedRate,
+        };
+      } else {
+        // Create new rate if none exists
+        const newRate = this.baseRateRepository.create({
+          tenantId: updateRateDto.tenantId,
+          hotelId: updateRateDto.hotelId,
+          roomTypeId: updateRateDto.roomTypeId || roomTypeIdOrId,
+          basePrice: updateRateDto.baseRate,
+          startDate: updateRateDto.effectiveFrom ? new Date(updateRateDto.effectiveFrom) : new Date(),
+          endDate: updateRateDto.effectiveTo ? new Date(updateRateDto.effectiveTo) : new Date(Date.now() + 365 * 24 * 60 * 60 * 1000), // 1 year from now
+          mondayPrice: updateRateDto.weekdayRate,
+          tuesdayPrice: updateRateDto.weekdayRate,
+          wednesdayPrice: updateRateDto.weekdayRate,
+          thursdayPrice: updateRateDto.weekdayRate,
+          fridayPrice: updateRateDto.weekdayRate,
+          saturdayPrice: updateRateDto.weekendRate,
+          sundayPrice: updateRateDto.weekendRate,
+          isActive: true,
+        });
+        
+        const savedRate = await this.baseRateRepository.save(newRate);
+        
+        return {
+          success: true,
+          message: 'New rate created successfully',
+          rate: savedRate,
+        };
+      }
     } catch (error) {
       this.logger.error(`Error updating rate: ${error.message}`, error.stack);
       throw error;

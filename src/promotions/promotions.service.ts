@@ -40,10 +40,13 @@ export class PromotionsService {
       order: { startDate: 'DESC', discountValue: 'DESC' },
     });
 
+    // Ensure promotions is an array
+    const promotionsArray = Array.isArray(promotions) ? promotions : [];
+
     // Filter by room type if specified
-    let filteredPromotions = promotions;
+    let filteredPromotions = promotionsArray;
     if (getPromotionsDto.roomTypeId) {
-      filteredPromotions = promotions.filter(promo => 
+      filteredPromotions = promotionsArray.filter(promo => 
         !promo.applicableRoomTypes || 
         promo.applicableRoomTypes.length === 0 || 
         promo.applicableRoomTypes.includes(getPromotionsDto.roomTypeId)
@@ -60,8 +63,8 @@ export class PromotionsService {
         description: promo.description,
         discountType: promo.discountType,
         discountValue: Number(promo.discountValue),
-        validFrom: promo.startDate.toISOString().split('T')[0],
-        validTo: promo.endDate.toISOString().split('T')[0],
+        validFrom: promo.startDate instanceof Date ? promo.startDate.toISOString().split('T')[0] : promo.startDate,
+        validTo: promo.endDate instanceof Date ? promo.endDate.toISOString().split('T')[0] : promo.endDate,
         minStay: promo.minimumStay,
         maxStay: promo.maximumStay,
         advanceBookingDays: promo.minimumAdvanceBookingDays,
@@ -69,7 +72,7 @@ export class PromotionsService {
         maxUses: promo.usageLimit,
         currentUses: promo.usageCount,
         isActive: promo.isActive,
-        createdAt: promo.createdAt.toISOString(),
+        createdAt: promo.createdAt instanceof Date ? promo.createdAt.toISOString() : promo.createdAt,
       })),
     };
   }
