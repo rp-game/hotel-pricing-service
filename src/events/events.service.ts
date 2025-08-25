@@ -1,6 +1,7 @@
 import { Injectable, Logger, Inject } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom } from 'rxjs';
+import { RateChangedEventPayload, PromotionCreatedEventPayload, DateRangeInput } from '../common/interfaces/event-service.interface';
 import { BookingCreatedEventDto } from './dto/booking-created-event.dto';
 import { BookingCancelledEventDto } from './dto/booking-cancelled-event.dto';
 import { InventoryUpdatedEventDto } from './dto/inventory-updated-event.dto';
@@ -415,12 +416,12 @@ export class EventsService {
    * This method publishes an event when rates are changed
    * It can be used to notify other services about rate changes
    */
-  async publishRateChangedEvent(tenantId: string, hotelId: string, roomTypeId: string, dateRange: { startDate: string; endDate: string }) {
+  async publishRateChangedEvent(tenantId: string, hotelId: string, roomTypeId: string, dateRange: DateRangeInput) {
     this.logger.log(`Publishing rate changed event for tenant ${tenantId}, hotel ${hotelId}, roomType ${roomTypeId}, dates ${dateRange.startDate} to ${dateRange.endDate}`);
     
     try {
       // Create an event payload
-      const eventPayload = {
+      const eventPayload: RateChangedEventPayload = {
         eventType: 'rate-changed',
         eventId: `rate-changed-${Date.now()}`,
         timestamp: new Date().toISOString(),
@@ -433,7 +434,7 @@ export class EventsService {
 
       // Publish to NATS message broker
       await firstValueFrom(
-        this.eventBusClient.emit('pricing.rate_changed', eventPayload)
+        this.eventBusClient.emit<RateChangedEventPayload>('pricing.rate_changed', eventPayload)
       );
 
       this.logger.log(`Successfully published rate changed event: ${eventPayload.eventId}`);
@@ -449,12 +450,12 @@ export class EventsService {
    * This method publishes an event when a new promotion is created
    * It can be used to notify other services about new promotions
    */
-  async publishPromotionCreatedEvent(tenantId: string, hotelId: string, promotionId: string, promotionDetails: any) {
+  async publishPromotionCreatedEvent(tenantId: string, hotelId: string, promotionId: string, promotionDetails: PromotionCreatedEventPayload['promotionDetails']) {
     this.logger.log(`Publishing promotion created event for tenant ${tenantId}, hotel ${hotelId}, promotion ${promotionId}`);
     
     try {
       // Create an event payload
-      const eventPayload = {
+      const eventPayload: PromotionCreatedEventPayload = {
         eventType: 'promotion-created',
         eventId: `promotion-created-${Date.now()}`,
         timestamp: new Date().toISOString(),
@@ -467,7 +468,7 @@ export class EventsService {
 
       // Publish to NATS message broker
       await firstValueFrom(
-        this.eventBusClient.emit('pricing.promotion_created', eventPayload)
+        this.eventBusClient.emit<PromotionCreatedEventPayload>('pricing.promotion_created', eventPayload)
       );
 
       this.logger.log(`Successfully published promotion created event: ${eventPayload.eventId}`);

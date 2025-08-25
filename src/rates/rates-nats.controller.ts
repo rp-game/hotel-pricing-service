@@ -1,6 +1,28 @@
 import { Controller, Logger } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { RatesService } from './rates.service';
+import { NatsResponse, NatsResponseHelper } from '../common/nats-response.helper';
+import { GetRatesDto } from './dto/get-rates.dto';
+import { CalculateRateDto } from './dto/calculate-rate.dto';
+import { UpdateRateDto } from './dto/update-rate.dto';
+import { SyncRatesDto } from './dto/sync-rates.dto';
+import { CreateRateDto, RateStatus } from './dto/create-rate.dto';
+import { 
+  GetRatesRequestDto, 
+  CalculateRateRequestDto, 
+  UpdateRateRequestDto, 
+  SyncRatesRequestDto, 
+  GetRateByIdRequestDto, 
+  CreateRateRequestDto, 
+  UpdateRateByIdRequestDto, 
+  DeleteRateRequestDto, 
+  RateResponseDto, 
+  RateCalculationResponseDto, 
+  RatesListResponseDto, 
+  SyncRatesResponseDto,
+  BaseRateResponseDto,
+  CreateRateResponseDto
+} from '../dto/pricing-nats.dto';
 
 @Controller()
 export class RatesNatsController {
@@ -9,88 +31,341 @@ export class RatesNatsController {
   constructor(private readonly ratesService: RatesService) {}
 
   @MessagePattern('pricing.rates.get')
-  async getRates(@Payload() data: any) {
-    this.logger.log(`Received NATS message: pricing.rates.get`);
-    return this.ratesService.getRates(data);
+  async getRates(@Payload() payload: GetRatesRequestDto): Promise<NatsResponse<RatesListResponseDto>> {
+    this.logger.log(`NATS getRates: Tenant ${payload.tenantId}, Hotel ${payload.hotelId}`);
+    try {
+      if (!payload.tenantId || !payload.hotelId) {
+        return NatsResponseHelper.error(
+          'ID tenant và ID khách sạn là bắt buộc',
+          'Tenant ID and hotel ID are required'
+        );
+      }
+      
+      const serviceDto: GetRatesDto = {
+        tenantId: payload.tenantId,
+        hotelId: payload.hotelId,
+        roomTypeId: payload.roomTypeId,
+        checkIn: payload.checkIn || payload.startDate,
+        checkOut: payload.checkOut || payload.endDate,
+        guests: payload.guests,
+        channel: payload.channel,
+        page: payload.page,
+        limit: payload.limit
+      };
+      
+      const result = await this.ratesService.getRates(serviceDto);
+      return NatsResponseHelper.success(result);
+    } catch (error) {
+      this.logger.error(`NATS Failed to get rates: ${error.message}`, error.stack);
+      return NatsResponseHelper.error(
+        `Không thể lấy danh sách giá: ${error.message}`,
+        `Failed to get rates: ${error.message}`
+      );
+    }
   }
 
   @MessagePattern('pricing.rates.calculate')
-  async calculateRate(@Payload() data: any) {
-    this.logger.log(`Received NATS message: pricing.rates.calculate`);
-    return this.ratesService.calculateRate(data);
+  async calculateRate(@Payload() payload: CalculateRateRequestDto): Promise<NatsResponse<RateCalculationResponseDto>> {
+    this.logger.log(`NATS calculateRate: Room ${payload.roomTypeId}, CheckIn ${payload.checkIn}`);
+    try {
+      if (!payload.tenantId || !payload.hotelId || !payload.roomTypeId || !payload.checkIn || !payload.checkOut) {
+        return NatsResponseHelper.error(
+          'ID tenant, ID khách sạn, ID loại phòng, ngày nhận và trả phòng là bắt buộc',
+          'Tenant ID, hotel ID, room type ID, check-in and check-out dates are required'
+        );
+      }
+      
+      const serviceDto: CalculateRateDto = {
+        tenantId: payload.tenantId,
+        hotelId: payload.hotelId,
+        roomTypeId: payload.roomTypeId,
+        checkIn: payload.checkIn,
+        checkOut: payload.checkOut,
+        guests: payload.guests,
+        channel: payload.channel,
+        promoCode: payload.promoCode,
+        corporateId: payload.corporateId,
+        loyaltyId: payload.loyaltyId
+      };
+      
+      const result = await this.ratesService.calculateRate(serviceDto);
+      return NatsResponseHelper.success(result);
+    } catch (error) {
+      this.logger.error(`NATS Failed to calculate rate: ${error.message}`, error.stack);
+      return NatsResponseHelper.error(
+        `Không thể tính giá phòng: ${error.message}`,
+        `Failed to calculate rate: ${error.message}`
+      );
+    }
   }
 
   @MessagePattern('pricing.rates.update')
-  async updateRate(@Payload() data: any) {
-    this.logger.log(`Received NATS message: pricing.rates.update`);
-    return this.ratesService.updateRate(data);
+  async updateRate(@Payload() data: UpdateRateRequestDto): Promise<NatsResponse<RateResponseDto>> {
+    try {
+      this.logger.log(`Received NATS message: pricing.rates.update`);
+      
+      const serviceDto: UpdateRateDto = {
+        tenantId: data.tenantId,
+        hotelId: data.hotelId,
+        roomTypeId: data.rateId,
+        baseRate: data.baseRate,
+        currency: 'VND',
+        effectiveFrom: data.startDate,
+        effectiveTo: data.endDate,
+        channel: 'direct'
+      };
+      
+      const result = await this.ratesService.updateRate(serviceDto);
+      return NatsResponseHelper.success(result);
+    } catch (error) {
+      this.logger.error(`Failed to update rate: ${error.message}`, error.stack);
+      return NatsResponseHelper.error(
+        `Không thể cập nhật giá: ${error.message}`,
+        `Failed to update rate: ${error.message}`
+      );
+    }
   }
 
-  @MessagePattern('pricing.rates.sync')
-  async syncRates(@Payload() data: any) {
-    this.logger.log(`Received NATS message: pricing.rates.sync`);
-    return this.ratesService.syncRates(data);
+  @MessagePattern('pricing.rates.sync')  
+  async syncRates(@Payload() data: SyncRatesRequestDto): Promise<NatsResponse<SyncRatesResponseDto>> {
+    try {
+      this.logger.log(`Received NATS message: pricing.rates.sync`);
+      
+      const serviceDto: SyncRatesDto = {
+        tenantId: data.tenantId,
+        hotelId: data.hotelId,
+        roomTypeId: data.roomTypeIds?.[0],
+        channels: data.source ? [data.source] : undefined,
+        forceFull: data.forceSync
+      };
+      
+      const result = await this.ratesService.syncRates(serviceDto);
+      return NatsResponseHelper.success(result);
+    } catch (error) {
+      this.logger.error(`Failed to sync rates: ${error.message}`, error.stack);
+      return NatsResponseHelper.error(
+        `Không thể đồng bộ giá: ${error.message}`,
+        `Failed to sync rates: ${error.message}`
+      );
+    }
   }
 
   @MessagePattern('pricing.rates.getById')
-  async getRateById(@Payload() data: { id: string; tenantId: string }) {
-    this.logger.log(`Received NATS message: pricing.rates.getById`);
-    return this.ratesService.getRateById(data.id, data.tenantId);
+  async getRateById(@Payload() payload: GetRateByIdRequestDto): Promise<NatsResponse<BaseRateResponseDto>> {
+    this.logger.log(`NATS getRateById: ID ${payload.id}, Tenant ${payload.tenantId}`);
+    try {
+      if (!payload.id || !payload.tenantId) {
+        return NatsResponseHelper.error(
+          'ID giá và ID tenant là bắt buộc',
+          'Rate ID and tenant ID are required'
+        );
+      }
+
+      const result = await this.ratesService.getRateById(payload.id, payload.tenantId);
+      
+      if (!result) {
+        return NatsResponseHelper.error(
+          `Không tìm thấy giá với ID ${payload.id}`,
+          `Rate with ID ${payload.id} not found`
+        );
+      }
+      
+      return NatsResponseHelper.success(result);
+    } catch (error) {
+      this.logger.error(`NATS Failed to get rate by ID: ${error.message}`, error.stack);
+      return NatsResponseHelper.error(
+        `Không thể lấy thông tin giá: ${error.message}`,
+        `Failed to get rate by ID: ${error.message}`
+      );
+    }
   }
 
   @MessagePattern('pricing.rates.create')
-  async createRate(@Payload() data: any) {
-    this.logger.log(`Received NATS message: pricing.rates.create`);
-    return this.ratesService.createRate(data);
+  async createRate(@Payload() payload: CreateRateRequestDto): Promise<NatsResponse<CreateRateResponseDto>> {
+    this.logger.log(`NATS createRate: Room ${payload.roomTypeId}, Rate ${payload.baseRate}`);
+    try {
+      if (!payload.tenantId || !payload.hotelId || !payload.roomTypeId || !payload.baseRate) {
+        return NatsResponseHelper.error(
+          'ID tenant, ID khách sạn, ID loại phòng và giá cơ bản là bắt buộc',
+          'Tenant ID, hotel ID, room type ID and base rate are required'
+        );
+      }
+      
+      const serviceDto: CreateRateDto = {
+        tenantId: payload.tenantId,
+        hotelId: payload.hotelId,
+        roomTypeId: payload.roomTypeId,
+        baseRate: payload.baseRate,
+        dateFrom: payload.startDate,
+        dateTo: payload.endDate,
+        status: payload.isActive !== false ? RateStatus.ACTIVE : RateStatus.INACTIVE
+      };
+      
+      const result = await this.ratesService.createRate(serviceDto);
+      return NatsResponseHelper.success(result);
+    } catch (error) {
+      this.logger.error(`NATS Failed to create rate: ${error.message}`, error.stack);
+      return NatsResponseHelper.error(
+        `Không thể tạo giá mới: ${error.message}`,
+        `Failed to create rate: ${error.message}`
+      );
+    }
   }
 
   @MessagePattern('pricing.rates.updateById')
-  async updateRateById(@Payload() data: { id: string; updateData: any }) {
-    this.logger.log(`Received NATS message: pricing.rates.updateById`);
-    return this.ratesService.updateRateById(data.id, data.updateData);
+  async updateRateById(@Payload() data: UpdateRateByIdRequestDto): Promise<NatsResponse<CreateRateResponseDto>> {
+    try {
+      this.logger.log(`Received NATS message: pricing.rates.updateById`);
+      
+      const { id, ...updateFields } = data;
+      const serviceDto: UpdateRateDto = {
+        tenantId: data.tenantId,
+        hotelId: data.hotelId,
+        roomTypeId: id,
+        baseRate: updateFields.baseRate,
+        currency: 'VND',
+        effectiveFrom: updateFields.startDate,
+        effectiveTo: updateFields.endDate
+      };
+      
+      const result = await this.ratesService.updateRateById(id, serviceDto);
+      return NatsResponseHelper.success(result);
+    } catch (error) {
+      this.logger.error(`Failed to update rate by ID: ${error.message}`, error.stack);
+      return NatsResponseHelper.error(
+        `Không thể cập nhật giá: ${error.message}`,
+        `Failed to update rate by ID: ${error.message}`
+      );
+    }
   }
 
   @MessagePattern('pricing.rates.delete')
-  async deleteRate(@Payload() data: { id: string; tenantId: string }) {
-    this.logger.log(`Received NATS message: pricing.rates.delete`);
-    return this.ratesService.deleteRate(data.id, data.tenantId);
+  async deleteRate(@Payload() payload: DeleteRateRequestDto): Promise<NatsResponse<{ success: boolean; message: string }>> {
+    this.logger.log(`NATS deleteRate: ID ${payload.id}, Tenant ${payload.tenantId}`);
+    try {
+      if (!payload.id || !payload.tenantId) {
+        return NatsResponseHelper.error(
+          'ID giá và ID tenant là bắt buộc',
+          'Rate ID and tenant ID are required'
+        );
+      }
+
+      const result = await this.ratesService.deleteRate(payload.id, payload.tenantId);
+      
+      const responseData = {
+        success: true,
+        message: `Rate ${payload.id} deleted successfully`
+      };
+      
+      return NatsResponseHelper.success(responseData);
+    } catch (error) {
+      this.logger.error(`NATS Failed to delete rate: ${error.message}`, error.stack);
+      return NatsResponseHelper.error(
+        `Không thể xóa giá: ${error.message}`,
+        `Failed to delete rate: ${error.message}`
+      );
+    }
   }
 
   @MessagePattern('pricing.rates.getByRoomType')
-  async getRatesByRoomType(@Payload() data: { roomTypeId: string; query: any }) {
-    this.logger.log(`Received NATS message: pricing.rates.getByRoomType`);
-    return this.ratesService.getRatesByRoomType(data.roomTypeId, data.query);
+  async getRatesByRoomType(@Payload() payload: { roomTypeId: string; query: any }): Promise<NatsResponse<any>> {
+    this.logger.log(`NATS getRatesByRoomType: RoomType ${payload.roomTypeId}`);
+    try {
+      if (!payload.roomTypeId) {
+        return NatsResponseHelper.error(
+          'ID loại phòng là bắt buộc',
+          'Room type ID is required'
+        );
+      }
+
+      const result = await this.ratesService.getRatesByRoomType(payload.roomTypeId, payload.query);
+      return NatsResponseHelper.success(result);
+    } catch (error) {
+      this.logger.error(`NATS Failed to get rates by room type: ${error.message}`, error.stack);
+      return NatsResponseHelper.error(
+        `Không thể lấy giá theo loại phòng: ${error.message}`,
+        `Failed to get rates by room type: ${error.message}`
+      );
+    }
   }
 
   @MessagePattern('pricing.rates.bulk.create')
-  async createBulkRates(@Payload() data: any) {
-    this.logger.log(`Received NATS message: pricing.rates.bulk.create`);
-    return this.ratesService.createBulkRates(data);
+  async createBulkRates(@Payload() payload: { tenantId: string; hotelId: string; rates: CreateRateDto[] }): Promise<NatsResponse<any>> {
+    this.logger.log(`NATS createBulkRates: Tenant ${payload.tenantId}, Count ${payload.rates?.length}`);
+    try {
+      if (!payload.tenantId || !payload.hotelId || !payload.rates?.length) {
+        return NatsResponseHelper.error(
+          'ID tenant, ID khách sạn và danh sách giá là bắt buộc',
+          'Tenant ID, hotel ID and rates list are required'
+        );
+      }
+
+      const result = await this.ratesService.createBulkRates(payload);
+      return NatsResponseHelper.success(result);
+    } catch (error) {
+      this.logger.error(`NATS Failed to create bulk rates: ${error.message}`, error.stack);
+      return NatsResponseHelper.error(
+        `Không thể tạo nhiều giá cùng lúc: ${error.message}`,
+        `Failed to create bulk rates: ${error.message}`
+      );
+    }
   }
 
   @MessagePattern('pricing.rates.bulk.update')
-  async updateBulkRates(@Payload() data: any) {
-    this.logger.log(`Received NATS message: pricing.rates.bulk.update`);
-    return this.ratesService.updateBulkRates(data);
+  async updateBulkRates(@Payload() payload: { tenantId: string; hotelId: string; updates: { id: string; data: UpdateRateDto }[] }): Promise<NatsResponse<any>> {
+    this.logger.log(`NATS updateBulkRates: Tenant ${payload.tenantId}, Count ${payload.updates?.length}`);
+    try {
+      if (!payload.tenantId || !payload.hotelId || !payload.updates?.length) {
+        return NatsResponseHelper.error(
+          'ID tenant, ID khách sạn và danh sách cập nhật là bắt buộc',
+          'Tenant ID, hotel ID and updates list are required'
+        );
+      }
+
+      const result = await this.ratesService.updateBulkRates(payload);
+      return NatsResponseHelper.success(result);
+    } catch (error) {
+      this.logger.error(`NATS Failed to update bulk rates: ${error.message}`, error.stack);
+      return NatsResponseHelper.error(
+        `Không thể cập nhật nhiều giá cùng lúc: ${error.message}`,
+        `Failed to update bulk rates: ${error.message}`
+      );
+    }
   }
 
   @MessagePattern('pricing.rates.dynamic.calculate')
-  async calculateDynamicRate(@Payload() data: {
+  async calculateDynamicRate(@Payload() payload: {
     tenantId: string;
     hotelId: string;
     roomTypeId: string;
     checkIn: string;
     checkOut: string;
     guests?: number;
-  }) {
-    this.logger.log(`Received NATS message: pricing.rates.dynamic.calculate`);
-    return this.ratesService.calculateDynamicRate(
-      data.tenantId,
-      data.hotelId,
-      data.roomTypeId,
-      data.checkIn,
-      data.checkOut,
-      data.guests || 1
-    );
+  }): Promise<NatsResponse<any>> {
+    this.logger.log(`NATS calculateDynamicRate: Room ${payload.roomTypeId}, CheckIn ${payload.checkIn}`);
+    try {
+      if (!payload.tenantId || !payload.hotelId || !payload.roomTypeId || !payload.checkIn || !payload.checkOut) {
+        return NatsResponseHelper.error(
+          'ID tenant, ID khách sạn, ID loại phòng, ngày nhận và trả phòng là bắt buộc',
+          'Tenant ID, hotel ID, room type ID, check-in and check-out dates are required'
+        );
+      }
+
+      const result = await this.ratesService.calculateDynamicRate(
+        payload.tenantId,
+        payload.hotelId,
+        payload.roomTypeId,
+        payload.checkIn,
+        payload.checkOut,
+        payload.guests || 1
+      );
+      return NatsResponseHelper.success(result);
+    } catch (error) {
+      this.logger.error(`NATS Failed to calculate dynamic rate: ${error.message}`, error.stack);
+      return NatsResponseHelper.error(
+        `Không thể tính giá động: ${error.message}`,
+        `Failed to calculate dynamic rate: ${error.message}`
+      );
+    }
   }
 }

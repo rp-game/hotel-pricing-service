@@ -35,6 +35,25 @@ export class PriceHistory {
   @Column({ type: 'varchar', length: 50, nullable: true })
   promotionCode: string;
 
+  // Room move pricing fields
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  eventType: string; // 'ROOM_MOVE_PRICING', 'RATE_CHANGE', etc.
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
+  oldPrice: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
+  newPrice: number;
+
+  @Column({ type: 'decimal', precision: 10, scale: 2, nullable: true })
+  priceDifference: number;
+
+  @Column({ type: 'text', nullable: true })
+  reason: string;
+
+  @Column({ type: 'jsonb', nullable: true })
+  metadata: any;
+
   @CreateDateColumn()
   createdAt: Date;
 }

@@ -11,6 +11,7 @@ import { AnalyticsModule } from './analytics/analytics.module';
 import { EventsModule } from './events/events.module';
 import { CacheModule } from './cache/cache.module';
 import { DatabaseModule } from './database/database.module';
+import { RoomMovePricingModule } from './room-move-pricing/room-move-pricing.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import * as entities from './database/entities';
 
@@ -39,6 +40,7 @@ import * as entities from './database/entities';
     AnalyticsModule,
     EventsModule,
     CacheModule,
+    RoomMovePricingModule,
   ],
   controllers: [AppController],
   providers: [AppService],
