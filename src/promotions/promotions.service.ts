@@ -78,6 +78,74 @@ export class PromotionsService {
   }
 
   /**
+   * Get available promotions with pagination (for NATS handler)
+   */
+  async getPromotionsPaginated(getPromotionsDto: GetPromotionsDto & { page?: number; limit?: number }) {
+    this.logger.log(`Getting promotions with pagination: ${JSON.stringify(getPromotionsDto)}`);
+    
+    const { page = 1, limit = 10, ...filters } = getPromotionsDto;
+    const skip = (page - 1) * limit;
+
+    const whereConditions: any = {
+      tenantId: filters.tenantId,
+      hotelId: filters.hotelId,
+      isActive: true,
+    };
+
+    // Filter by date range if provided
+    if (filters.checkIn) {
+      const checkInDate = new Date(filters.checkIn);
+      whereConditions.startDate = LessThanOrEqual(checkInDate);
+      whereConditions.endDate = MoreThanOrEqual(checkInDate);
+    }
+
+    // Get promotions with pagination
+    const [promotions, total] = await this.promotionRepository.findAndCount({
+      where: whereConditions,
+      order: { startDate: 'DESC', discountValue: 'DESC' },
+      skip,
+      take: limit,
+    });
+
+    // Filter by room type if specified
+    let filteredPromotions = promotions;
+    if (filters.roomTypeId) {
+      filteredPromotions = promotions.filter(promo => 
+        !promo.applicableRoomTypes || 
+        promo.applicableRoomTypes.length === 0 || 
+        promo.applicableRoomTypes.includes(filters.roomTypeId)
+      );
+    }
+
+    const promotionsList = filteredPromotions.map(promo => ({
+      id: promo.id,
+      code: promo.code,
+      name: promo.name,
+      description: promo.description,
+      discountType: promo.discountType,
+      discountValue: Number(promo.discountValue),
+      validFrom: promo.startDate instanceof Date ? promo.startDate.toISOString().split('T')[0] : promo.startDate,
+      validTo: promo.endDate instanceof Date ? promo.endDate.toISOString().split('T')[0] : promo.endDate,
+      minStay: promo.minimumStay,
+      maxStay: promo.maximumStay,
+      advanceBookingDays: promo.minimumAdvanceBookingDays,
+      roomTypeIds: promo.applicableRoomTypes,
+      maxUses: promo.usageLimit,
+      currentUses: promo.usageCount,
+      isActive: promo.isActive,
+      createdAt: promo.createdAt instanceof Date ? promo.createdAt.toISOString() : promo.createdAt,
+    }));
+
+    // Return standardized pagination structure
+    return {
+      data: promotionsList,
+      total,
+      page,
+      limit
+    };
+  }
+
+  /**
    * Get promotion by ID
    */
   async getPromotionById(id: string) {

@@ -60,4 +60,5 @@ export class PromotionsController {
   async validatePromotion(@Body() validatePromotionDto: ValidatePromotionDto) {
     return this.promotionsService.validatePromotion(validatePromotionDto);
   }
+
 }
