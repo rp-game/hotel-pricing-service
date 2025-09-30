@@ -10,11 +10,12 @@ import { SeasonalRate } from '../database/entities/seasonal-rate.entity';
 import { DynamicPricingRule } from '../database/entities/dynamic-pricing-rule.entity';
 import { OccupancyData } from '../database/entities/occupancy-data.entity';
 import { Promotion } from '../database/entities/promotion.entity';
+import { ChannelRateOverride } from '../database/entities/channel-rate-override.entity';
 import { YieldManagementModule } from '../yield-management/yield-management.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([BaseRate, SeasonalRate, DynamicPricingRule, OccupancyData, Promotion]),
+    TypeOrmModule.forFeature([BaseRate, SeasonalRate, DynamicPricingRule, OccupancyData, Promotion, ChannelRateOverride]),
     YieldManagementModule,
     ClientsModule.registerAsync([
       {

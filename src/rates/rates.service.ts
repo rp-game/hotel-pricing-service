@@ -14,6 +14,7 @@ import { SeasonalRate } from '../database/entities/seasonal-rate.entity';
 import { DynamicPricingRule } from '../database/entities/dynamic-pricing-rule.entity';
 import { OccupancyData } from '../database/entities/occupancy-data.entity';
 import { Promotion } from '../database/entities/promotion.entity';
+import { ChannelRateOverride } from '../database/entities/channel-rate-override.entity';
 import { YieldManagementService } from '../yield-management/yield-management.service';
 import { RateAdjustmentType } from '../common/enums/rate-adjustment-type.enum';
 
@@ -32,6 +33,8 @@ export class RatesService {
     private occupancyDataRepository: Repository<OccupancyData>,
     @InjectRepository(Promotion)
     private promotionRepository: Repository<Promotion>,
+    @InjectRepository(ChannelRateOverride)
+    public channelRateOverrideRepository: Repository<ChannelRateOverride>, // Public for NATS controller access
     private yieldManagementService: YieldManagementService,
     @Inject('CHANNEL_SERVICE')
     private channelServiceClient: ClientProxy,
@@ -970,8 +973,9 @@ export class RatesService {
    */
   async createRate(createRateDto: CreateRateDto) {
     this.logger.log(`Creating new rate: ${JSON.stringify(createRateDto)}`);
-    
+
     try {
+      // Create base rate
       const rate = this.baseRateRepository.create({
         tenantId: createRateDto.tenantId,
         hotelId: createRateDto.hotelId,
@@ -981,13 +985,36 @@ export class RatesService {
         endDate: new Date(createRateDto.dateTo),
         isActive: createRateDto.status === 'ACTIVE',
       });
-      
+
       const savedRate = await this.baseRateRepository.save(rate);
-      
+
+      // Create channel overrides if provided
+      const channelOverrides = [];
+      if (createRateDto.channelOverrides && createRateDto.channelOverrides.length > 0) {
+        for (const override of createRateDto.channelOverrides) {
+          const channelOverride = this.channelRateOverrideRepository.create({
+            baseRateId: savedRate.id,
+            channelProvider: override.channelProvider || 'STAAH',
+            channelName: override.channelName,
+            overridePrice: override.overridePrice,
+            currency: override.currency,
+            isActive: true,
+          });
+
+          const savedOverride = await this.channelRateOverrideRepository.save(channelOverride);
+          channelOverrides.push(savedOverride);
+        }
+
+        this.logger.log(`Created ${channelOverrides.length} channel overrides for rate ${savedRate.id}`);
+      }
+
       return {
         success: true,
         message: 'Rate created successfully',
-        rate: savedRate,
+        rate: {
+          ...savedRate,
+          channelOverrides,
+        },
       };
     } catch (error) {
       this.logger.error(`Error creating rate: ${error.message}`, error.stack);
