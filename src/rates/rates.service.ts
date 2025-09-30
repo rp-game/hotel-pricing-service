@@ -1,6 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Inject } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Between } from 'typeorm';
+import { ClientProxy } from '@nestjs/microservices';
+import { Repository, Between, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
+import { firstValueFrom } from 'rxjs';
 import { GetRatesDto } from './dto/get-rates.dto';
 import { CalculateRateDto } from './dto/calculate-rate.dto';
 import { UpdateRateDto } from './dto/update-rate.dto';
@@ -21,7 +23,7 @@ export class RatesService {
 
   constructor(
     @InjectRepository(BaseRate)
-    private baseRateRepository: Repository<BaseRate>,
+    public baseRateRepository: Repository<BaseRate>, // Public to allow NATS controller access
     @InjectRepository(SeasonalRate)
     private seasonalRateRepository: Repository<SeasonalRate>,
     @InjectRepository(DynamicPricingRule)
@@ -31,6 +33,8 @@ export class RatesService {
     @InjectRepository(Promotion)
     private promotionRepository: Repository<Promotion>,
     private yieldManagementService: YieldManagementService,
+    @Inject('CHANNEL_SERVICE')
+    private channelServiceClient: ClientProxy,
   ) {}
 
   /**
@@ -401,67 +405,119 @@ export class RatesService {
         };
       }
       
-      const targetChannels = channels || ['booking.com', 'expedia', 'direct'];
+      // Get all active channel providers for this hotel
+      const channelProviders = await this.getActiveChannelProviders(tenantId, hotelId);
+      
+      if (!channelProviders.length) {
+        this.logger.warn(`No active channel providers found for hotel ${hotelId}`);
+        return {
+          success: false,
+          message: 'No active channel providers configured',
+          syncedChannels: [],
+          syncTimestamp: new Date().toISOString(),
+          details: {
+            successCount: 0,
+            failureCount: 0,
+            errors: ['No active channel providers'],
+          },
+        };
+      }
+      
       const syncResults = [];
       let successCount = 0;
       let failureCount = 0;
       const errors = [];
       
-      // Simulate rate sync to each channel
-      for (const channel of targetChannels) {
+      // Sync to each channel provider
+      for (const provider of channelProviders) {
         try {
-          // In a real implementation, this would:
-          // 1. Format rate data for the specific channel's API
-          // 2. Make HTTP requests to the channel's rate update endpoint
-          // 3. Handle authentication and rate limiting
-          // 4. Process responses and handle errors
+          this.logger.log(`Syncing ${ratesToSync.length} rates to ${provider.providerType} (${provider.id})`);
           
-          // For now, we'll simulate the sync process
-          const channelRates = ratesToSync.map(rate => ({
-            roomTypeId: rate.roomTypeId,
-            basePrice: Number(rate.basePrice),
-            currency: 'USD', // Default currency
-            startDate: rate.startDate.toISOString().split('T')[0],
-            endDate: rate.endDate.toISOString().split('T')[0],
-          }));
+          // Group rates by room type for batch updates
+          const ratesByRoom = new Map<string, typeof ratesToSync>();
+          for (const rate of ratesToSync) {
+            if (!ratesByRoom.has(rate.roomTypeId)) {
+              ratesByRoom.set(rate.roomTypeId, []);
+            }
+            ratesByRoom.get(rate.roomTypeId).push(rate);
+          }
           
-          // Simulate different success/failure scenarios based on channel
-          const simulatedSuccess = Math.random() > 0.1; // 90% success rate
+          // Build updates array
+          const updates = [];
+          for (const [roomTypeId, roomRates] of ratesByRoom.entries()) {
+            // For each rate (could be different date ranges)
+            for (const rate of roomRates) {
+              // Extract restrictions from JSONB fields
+              const lengthOfStayRules = rate.lengthOfStayRules || {};
+
+              updates.push({
+                internalRoomId: roomTypeId,
+                internalRatePlanId: roomTypeId, // Use roomTypeId as rate plan ID (can be enhanced with separate rate plan entity)
+                date_from: rate.startDate.toISOString().split('T')[0],
+                date_to: rate.endDate.toISOString().split('T')[0],
+                rate: Number(rate.basePrice),
+                inventory: 10, // Default inventory (should be fetched from inventory-service in future)
+                restrictions: {
+                  min_stay: lengthOfStayRules.minStay || 1,
+                  max_stay: lengthOfStayRules.maxStay || 30,
+                  cta: 'N', // Default: not closed to arrival
+                  ctd: 'N', // Default: not closed to departure
+                  stop_sell: 'N', // Default: not stop sell
+                },
+                extra_adult_rate: 0, // TODO: Add extra person charges to BaseRate entity
+                extra_child_rate: 0, // TODO: Add extra person charges to BaseRate entity
+              });
+            }
+          }
           
-          if (simulatedSuccess) {
+          // Call channel service via NATS
+          let natsResponse;
+          
+          if (provider.providerType === 'STAAH') {
+            // Call STAAH-specific pattern
+            natsResponse = await this.callChannelServiceNats('staah.rates.update', {
+              tenantId,
+              hotelId,
+              providerId: provider.id,
+              updates
+            });
+          } else {
+            // Generic channel sync pattern (for future providers)
+            natsResponse = await this.callChannelServiceNats('channel.rates.update', {
+              tenantId,
+              hotelId,
+              providerId: provider.id,
+              providerType: provider.providerType,
+              updates
+            });
+          }
+          
+          if (natsResponse.success) {
             syncResults.push({
-              channel,
+              channel: provider.providerType,
+              providerId: provider.id,
               status: 'success',
-              ratesCount: channelRates.length,
+              ratesCount: updates.length,
+              trackingId: natsResponse.data?.trackingId,
               syncedAt: new Date().toISOString(),
             });
             successCount++;
-            this.logger.log(`Successfully synced ${channelRates.length} rates to ${channel}`);
+            this.logger.log(`Successfully synced ${updates.length} rates to ${provider.providerType}`);
           } else {
-            syncResults.push({
-              channel,
-              status: 'failed',
-              error: `Failed to connect to ${channel} API`,
-              syncedAt: new Date().toISOString(),
-            });
-            failureCount++;
-            errors.push(`${channel}: API connection failed`);
-            this.logger.error(`Failed to sync rates to ${channel}`);
+            throw new Error(natsResponse.message || 'Channel service returned error');
           }
-          
-          // Add small delay to simulate API calls
-          await new Promise(resolve => setTimeout(resolve, 100));
           
         } catch (error) {
           syncResults.push({
-            channel,
+            channel: provider.providerType,
+            providerId: provider.id,
             status: 'error',
             error: error.message,
             syncedAt: new Date().toISOString(),
           });
           failureCount++;
-          errors.push(`${channel}: ${error.message}`);
-          this.logger.error(`Error syncing to ${channel}:`, error);
+          errors.push(`${provider.providerType}: ${error.message}`);
+          this.logger.error(`Error syncing to ${provider.providerType}:`, error);
         }
       }
       
@@ -487,10 +543,43 @@ export class RatesService {
         syncTimestamp: new Date().toISOString(),
         details: {
           successCount: 0,
-          failureCount: syncRatesDto.channels?.length || 0,
+          failureCount: 0,
           errors: [error.message],
         },
       };
+    }
+  }
+
+  /**
+   * Find rate by room and specific date
+   * Used by NATS handlers for updating rates from STAAH
+   */
+  async findRateByRoomAndDate(
+    tenantId: string,
+    hotelId: string,
+    roomTypeId: string,
+    date: Date
+  ): Promise<BaseRate | null> {
+    try {
+      // Query with proper date range filtering in WHERE clause
+      const rate = await this.baseRateRepository.findOne({
+        where: {
+          tenantId,
+          hotelId,
+          roomTypeId,
+          startDate: LessThanOrEqual(date),
+          endDate: MoreThanOrEqual(date),
+          isActive: true
+        },
+        order: {
+          createdAt: 'DESC' // Get newest if multiple rates cover the date
+        }
+      });
+
+      return rate || null;
+    } catch (error) {
+      this.logger.error(`Error finding rate: ${error.message}`, error.stack);
+      return null;
     }
   }
 
@@ -1134,6 +1223,53 @@ export class RatesService {
       };
     } catch (error) {
       this.logger.error(`Error updating bulk rates: ${error.message}`, error.stack);
+      throw error;
+    }
+  }
+
+  /**
+   * Get active channel providers for hotel
+   * This method queries channel-service for active providers
+   */
+  private async getActiveChannelProviders(tenantId: string, hotelId: string): Promise<any[]> {
+    try {
+      this.logger.log(`Fetching active channel providers for hotel ${hotelId}`);
+      
+      // Call channel-service to get active providers
+      const response = await this.callChannelServiceNats('channel.providers.findAll', {
+        tenantId,
+        hotelId,
+        isActive: true
+      });
+      
+      if (response.success && Array.isArray(response.data)) {
+        this.logger.log(`Found ${response.data.length} active channel providers`);
+        return response.data;
+      }
+      
+      this.logger.warn(`No active channel providers found for hotel ${hotelId}`);
+      return [];
+    } catch (error) {
+      this.logger.error(`Failed to fetch channel providers: ${error.message}`, error.stack);
+      return [];
+    }
+  }
+
+  /**
+   * Call channel service via NATS
+   */
+  private async callChannelServiceNats(pattern: string, data: any): Promise<any> {
+    try {
+      this.logger.log(`Calling channel service via NATS: ${pattern}`);
+      
+      const response = await firstValueFrom(
+        this.channelServiceClient.send(pattern, data)
+      );
+      
+      this.logger.log(`Channel service response: ${JSON.stringify(response)}`);
+      return response;
+    } catch (error) {
+      this.logger.error(`Failed to call channel service via NATS: ${error.message}`, error.stack);
       throw error;
     }
   }

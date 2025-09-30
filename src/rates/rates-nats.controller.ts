@@ -368,4 +368,116 @@ export class RatesNatsController {
       );
     }
   }
+
+  @MessagePattern('pricing.rate.update')
+  async handleRateUpdate(@Payload() payload: {
+    tenantId: string;
+    hotelId: string;
+    roomTypeId: string;
+    ratePlanId: string;
+    date: string;
+    basePrice: number;
+    extraAdultCharge?: number;
+    extraChildCharge?: number;
+    source: string;
+    trackingId?: string;
+  }) {
+    this.logger.log(`[NATS] Received rate update from ${payload.source} for room ${payload.roomTypeId}, date ${payload.date}, trackingId: ${payload.trackingId}`);
+
+    try {
+      // Find or create rate for this date
+      const dateObj = new Date(payload.date);
+
+      const rate = await this.ratesService.findRateByRoomAndDate(
+        payload.tenantId,
+        payload.hotelId,
+        payload.roomTypeId,
+        dateObj
+      );
+
+      if (rate) {
+        // Update existing rate directly
+        this.logger.log(`[NATS] Updating existing rate ${rate.id} with new price ${payload.basePrice}`);
+        rate.basePrice = payload.basePrice;
+        await this.ratesService.baseRateRepository.save(rate);
+      } else {
+        // Create new rate using repository directly
+        this.logger.log(`[NATS] Creating new rate for ${payload.date} with price ${payload.basePrice}`);
+        const newRate = this.ratesService.baseRateRepository.create({
+          tenantId: payload.tenantId,
+          hotelId: payload.hotelId,
+          roomTypeId: payload.roomTypeId,
+          startDate: dateObj,
+          endDate: dateObj,
+          basePrice: payload.basePrice,
+          isActive: true
+        });
+        await this.ratesService.baseRateRepository.save(newRate);
+      }
+
+      return { success: true, message: 'Rate updated successfully', source: payload.source };
+    } catch (error) {
+      this.logger.error(`[NATS] Failed to update rate: ${error.message}`, error.stack);
+      return { success: false, message: error.message };
+    }
+  }
+
+  @MessagePattern('pricing.restrictions.update')
+  async handleRestrictionsUpdate(@Payload() payload: {
+    tenantId: string;
+    hotelId: string;
+    roomTypeId: string;
+    ratePlanId: string;
+    date: string;
+    restrictions: {
+      minStay: number;
+      maxStay: number;
+      closedToArrival: boolean;
+      closedToDeparture: boolean;
+      stopSell: boolean;
+    };
+    source: string;
+    trackingId?: string;
+  }) {
+    this.logger.log(`[NATS] Received restrictions update from ${payload.source} for room ${payload.roomTypeId}, date ${payload.date}, trackingId: ${payload.trackingId}`);
+
+    try {
+      const dateObj = new Date(payload.date);
+
+      const rate = await this.ratesService.findRateByRoomAndDate(
+        payload.tenantId,
+        payload.hotelId,
+        payload.roomTypeId,
+        dateObj
+      );
+
+      if (rate) {
+        // Update lengthOfStayRules directly
+        this.logger.log(`[NATS] Updating restrictions for rate ${rate.id}`);
+        rate.lengthOfStayRules = {
+          ...rate.lengthOfStayRules,
+          minStay: payload.restrictions.minStay,
+          maxStay: payload.restrictions.maxStay,
+          closedToArrival: payload.restrictions.closedToArrival,
+          closedToDeparture: payload.restrictions.closedToDeparture,
+          stopSell: payload.restrictions.stopSell
+        };
+        await this.ratesService.baseRateRepository.save(rate);
+      } else {
+        // Skip creating rate with restrictions if no existing rate found
+        // Rate should be created by rate.update event first with proper basePrice
+        this.logger.warn(`[NATS] No existing rate for ${payload.date} - skipping restrictions update. Rate must be created first via rate.update event`);
+        return {
+          success: false,
+          message: 'No existing rate found - restrictions update skipped',
+          reason: 'Rate must exist before updating restrictions'
+        };
+      }
+
+      return { success: true, message: 'Restrictions updated successfully', source: payload.source };
+    } catch (error) {
+      this.logger.error(`[NATS] Failed to update restrictions: ${error.message}`, error.stack);
+      return { success: false, message: error.message };
+    }
+  }
 }

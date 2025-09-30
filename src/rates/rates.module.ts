@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ClientsModule, Transport } from '@nestjs/microservices';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { RatesController } from './rates.controller';
 import { RatesNatsController } from './rates-nats.controller';
 import { RatesService } from './rates.service';
@@ -14,6 +16,19 @@ import { YieldManagementModule } from '../yield-management/yield-management.modu
   imports: [
     TypeOrmModule.forFeature([BaseRate, SeasonalRate, DynamicPricingRule, OccupancyData, Promotion]),
     YieldManagementModule,
+    ClientsModule.registerAsync([
+      {
+        name: 'CHANNEL_SERVICE',
+        imports: [ConfigModule],
+        useFactory: (configService: ConfigService) => ({
+          transport: Transport.NATS,
+          options: {
+            servers: [configService.get<string>('NATS_URL', 'nats://nats:4222')],
+          },
+        }),
+        inject: [ConfigService],
+      },
+    ]),
   ],
   controllers: [RatesController, RatesNatsController],
   providers: [RatesService],

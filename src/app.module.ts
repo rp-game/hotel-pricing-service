@@ -14,6 +14,7 @@ import { DatabaseModule } from './database/database.module';
 import { RoomMovePricingModule } from './room-move-pricing/room-move-pricing.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import * as entities from './database/entities';
+import { SeedingModule } from './database/seeders/seeding.module';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import * as entities from './database/entities';
     EventsModule,
     CacheModule,
     RoomMovePricingModule,
+    SeedingModule,
   ],
   controllers: [AppController],
   providers: [AppService],
