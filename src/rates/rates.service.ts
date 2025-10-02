@@ -980,6 +980,7 @@ export class RatesService {
         tenantId: createRateDto.tenantId,
         hotelId: createRateDto.hotelId,
         roomTypeId: createRateDto.roomTypeId,
+        ratePlanId: createRateDto.ratePlanId,
         basePrice: createRateDto.baseRate,
         startDate: new Date(createRateDto.dateFrom),
         endDate: new Date(createRateDto.dateTo),
@@ -988,33 +989,14 @@ export class RatesService {
 
       const savedRate = await this.baseRateRepository.save(rate);
 
-      // Create channel overrides if provided
-      const channelOverrides = [];
-      if (createRateDto.channelOverrides && createRateDto.channelOverrides.length > 0) {
-        for (const override of createRateDto.channelOverrides) {
-          const channelOverride = this.channelRateOverrideRepository.create({
-            baseRateId: savedRate.id,
-            channelProvider: override.channelProvider || 'STAAH',
-            channelName: override.channelName,
-            overridePrice: override.overridePrice,
-            currency: override.currency,
-            isActive: true,
-          });
-
-          const savedOverride = await this.channelRateOverrideRepository.save(channelOverride);
-          channelOverrides.push(savedOverride);
-        }
-
-        this.logger.log(`Created ${channelOverrides.length} channel overrides for rate ${savedRate.id}`);
-      }
+      // TODO: Channel-specific pricing is now handled through RatePlan system
+      // Instead of channel overrides, create derived rate plans for each channel
+      // See /documents/RATE-PLAN.md for details
 
       return {
         success: true,
         message: 'Rate created successfully',
-        rate: {
-          ...savedRate,
-          channelOverrides,
-        },
+        rate: savedRate,
       };
     } catch (error) {
       this.logger.error(`Error creating rate: ${error.message}`, error.stack);

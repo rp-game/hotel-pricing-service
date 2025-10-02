@@ -1,7 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDateString, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, IsArray, ValidateNested } from 'class-validator';
-import { Type } from 'class-transformer';
-import { ChannelOverrideDto } from './create-rate.dto';
+import { IsDateString, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID } from 'class-validator';
 
 export class UpdateRateDto {
   @ApiProperty({ description: 'Tenant ID', example: '123e4567-e89b-12d3-a456-426614174000' })
@@ -18,6 +16,11 @@ export class UpdateRateDto {
   @IsString()
   @IsNotEmpty()
   roomTypeId: string;
+
+  @ApiProperty({ description: 'Rate Plan ID - Links this rate to a rate plan', example: '123e4567-e89b-12d3-a456-426614174003' })
+  @IsUUID()
+  @IsNotEmpty()
+  ratePlanId: string;
 
   @ApiProperty({ description: 'Base rate amount', example: 100 })
   @IsNumber()
@@ -63,18 +66,4 @@ export class UpdateRateDto {
   @IsOptional()
   @IsString()
   seasonType?: string;
-
-  @ApiPropertyOptional({
-    description: 'Channel-specific price overrides',
-    type: [ChannelOverrideDto],
-    example: [
-      { channelName: 'Booking.com', overridePrice: 260, currency: 'USD', channelProvider: 'STAAH' },
-      { channelName: 'Agoda', overridePrice: 240, currency: 'USD', channelProvider: 'STAAH' }
-    ]
-  })
-  @IsOptional()
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => ChannelOverrideDto)
-  channelOverrides?: ChannelOverrideDto[];
 }

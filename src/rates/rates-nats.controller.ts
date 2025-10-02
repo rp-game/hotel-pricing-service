@@ -108,6 +108,7 @@ export class RatesNatsController {
         tenantId: data.tenantId,
         hotelId: data.hotelId,
         roomTypeId: data.rateId,
+        ratePlanId: data.ratePlanId || '', // TODO: Get default rate plan if not provided
         baseRate: data.baseRate,
         currency: 'VND',
         effectiveFrom: data.startDate,
@@ -195,6 +196,7 @@ export class RatesNatsController {
         tenantId: payload.tenantId,
         hotelId: payload.hotelId,
         roomTypeId: payload.roomTypeId,
+        ratePlanId: payload.ratePlanId || '', // TODO: Get default rate plan if not provided
         baseRate: payload.baseRate,
         dateFrom: payload.startDate,
         dateTo: payload.endDate,
@@ -222,6 +224,7 @@ export class RatesNatsController {
         tenantId: data.tenantId,
         hotelId: data.hotelId,
         roomTypeId: id,
+        ratePlanId: data.ratePlanId || '', // TODO: Get default rate plan if not provided
         baseRate: updateFields.baseRate,
         currency: 'VND',
         effectiveFrom: updateFields.startDate,

@@ -1,9 +1,11 @@
-import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
+import { RatePlan } from './rate-plan.entity';
 
 @Entity()
 @Index('base_rates_tenantid_hotelid_idx', ['tenantId', 'hotelId'])
 @Index('base_rates_roomtypeid_idx', ['roomTypeId'])
 @Index('base_rates_startdate_enddate_idx', ['startDate', 'endDate'])
+@Index('base_rates_rate_plan_idx', ['ratePlanId'])
 export class BaseRate {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -16,6 +18,9 @@ export class BaseRate {
 
   @Column({ type: 'uuid' })
   roomTypeId: string;
+
+  @Column({ type: 'uuid' })
+  ratePlanId: string;
 
   @Column({ type: 'date' })
   startDate: Date;
@@ -55,6 +60,10 @@ export class BaseRate {
 
   @Column({ default: true })
   isActive: boolean;
+
+  @ManyToOne(() => RatePlan)
+  @JoinColumn({ name: 'rate_plan_id' })
+  ratePlan: RatePlan;
 
   @CreateDateColumn()
   createdAt: Date;

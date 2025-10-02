@@ -114,6 +114,10 @@ export class UpdateRateRequestDto {
   rateId: string;
 
   @IsOptional()
+  @IsUUID()
+  ratePlanId?: string;
+
+  @IsOptional()
   @IsNumber()
   baseRate?: number;
 
@@ -180,6 +184,10 @@ export class CreateRateRequestDto {
   @IsUUID()
   roomTypeId: string;
 
+  @IsOptional()
+  @IsUUID()
+  ratePlanId?: string;
+
   @IsNumber()
   baseRate: number;
 
@@ -215,6 +223,10 @@ export class UpdateRateByIdRequestDto {
 
   @IsUUID()
   hotelId: string;
+
+  @IsOptional()
+  @IsUUID()
+  ratePlanId?: string;
 
   @IsOptional()
   @IsString()

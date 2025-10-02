@@ -5,3 +5,5 @@ export * from './dynamic-pricing-rule.entity';
 export * from './promotion.entity';
 export * from './occupancy-data.entity';
 export * from './price-history.entity';
+export * from './rate-plan.entity';
+export * from './channel-rate-mapping.entity';

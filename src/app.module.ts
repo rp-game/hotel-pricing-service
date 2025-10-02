@@ -4,6 +4,7 @@ import { AppService } from './app.service';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ClientsModule, Transport } from '@nestjs/microservices';
 import { RatesModule } from './rates/rates.module';
+import { RatePlansModule } from './rate-plans/rate-plans.module';
 import { PromotionsModule } from './promotions/promotions.module';
 import { BaseRatesModule } from './base-rates/base-rates.module';
 import { YieldManagementModule } from './yield-management/yield-management.module';
@@ -35,6 +36,7 @@ import { SeedingModule } from './database/seeders/seeding.module';
     ]),
     DatabaseModule,
     RatesModule,
+    RatePlansModule,
     PromotionsModule,
     BaseRatesModule,
     YieldManagementModule,
