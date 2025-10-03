@@ -182,4 +182,22 @@ export class RatePlansNatsController {
       };
     }
   }
+
+  @MessagePattern('pricing.rate-plan.delete')
+  async handleDelete(data: { id: string }) {
+    try {
+      this.logger.log(`NATS: Deleting rate plan: ${data.id}`);
+      await this.ratePlanService.delete(data.id);
+      return {
+        success: true,
+        data: { message: 'Rate plan deleted successfully' },
+      };
+    } catch (error) {
+      this.logger.error(`NATS: Error deleting rate plan: ${error.message}`, error.stack);
+      return {
+        success: false,
+        error: error.message,
+      };
+    }
+  }
 }

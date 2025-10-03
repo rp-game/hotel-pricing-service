@@ -90,7 +90,7 @@ export class RatePlanService {
    */
   async findByHotel(tenantId: string, hotelId: string): Promise<RatePlan[]> {
     return this.ratePlanRepository.find({
-      where: { tenantId, hotelId },
+      where: { tenantId, hotelId, isActive: true },
       relations: ['parentRatePlan', 'channelMappings'],
       order: { type: 'ASC', name: 'ASC' },
     });
@@ -121,7 +121,7 @@ export class RatePlanService {
     // Check if any base_rates are using this rate plan
     const usageCount = await this.ratePlanRepository
       .createQueryBuilder('rp')
-      .innerJoin('base_rate', 'br', 'br.rate_plan_id = rp.id')
+      .innerJoin('base_rates', 'br', 'br.rate_plan_id = rp.id')
       .where('rp.id = :id', { id })
       .getCount();
 
