@@ -14,6 +14,7 @@ import { ChannelRateOverride } from '../database/entities/channel-rate-override.
 import { YieldManagementModule } from '../yield-management/yield-management.module';
 import { RatePlansModule } from '../rate-plans/rate-plans.module';
 import { RoomTypeBaseRatesModule } from '../room-type-base-rates/room-type-base-rates.module';
+import { SeasonalAdjustmentsModule } from '../seasonal-adjustments/seasonal-adjustments.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { RoomTypeBaseRatesModule } from '../room-type-base-rates/room-type-base-
     YieldManagementModule,
     RatePlansModule,
     RoomTypeBaseRatesModule,
+    SeasonalAdjustmentsModule,
     ClientsModule.registerAsync([
       {
         name: 'CHANNEL_SERVICE',

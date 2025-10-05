@@ -1,0 +1,144 @@
+import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { SeasonalAdjustmentsRepository } from './seasonal-adjustments.repository';
+import { CreateSeasonalAdjustmentDto } from './dto/create-seasonal-adjustment.dto';
+import { UpdateSeasonalAdjustmentDto } from './dto/update-seasonal-adjustment.dto';
+import { SeasonalRate } from '../database/entities/seasonal-rate.entity';
+
+@Injectable()
+export class SeasonalAdjustmentsService {
+  private readonly logger = new Logger(SeasonalAdjustmentsService.name);
+
+  constructor(
+    private readonly repository: SeasonalAdjustmentsRepository,
+  ) {}
+
+  async findAll(tenantId: string, hotelId: string, roomTypeId?: string): Promise<SeasonalRate[]> {
+    this.logger.log(`Finding seasonal adjustments for hotel ${hotelId}, roomType: ${roomTypeId || 'all'}`);
+    return this.repository.findAll(tenantId, hotelId, roomTypeId);
+  }
+
+  async findById(id: string, tenantId: string): Promise<SeasonalRate> {
+    this.logger.log(`Finding seasonal adjustment ${id}`);
+
+    const seasonal = await this.repository.findById(id, tenantId);
+    if (!seasonal) {
+      throw new NotFoundException(`Seasonal adjustment with ID ${id} not found`);
+    }
+
+    return seasonal;
+  }
+
+  async create(dto: CreateSeasonalAdjustmentDto): Promise<SeasonalRate> {
+    this.logger.log(`Creating seasonal adjustment for room type ${dto.roomTypeId}`);
+
+    // Validate date range
+    const startDate = new Date(dto.startDate);
+    const endDate = new Date(dto.endDate);
+
+    if (endDate <= startDate) {
+      throw new BadRequestException('End date must be after start date');
+    }
+
+    // Check for overlapping seasons
+    const overlapping = await this.repository.checkOverlap(
+      dto.tenantId,
+      dto.hotelId,
+      dto.roomTypeId,
+      startDate,
+      endDate,
+    );
+
+    if (overlapping.length > 0) {
+      this.logger.warn(`Overlapping seasonal adjustments found for room type ${dto.roomTypeId}`);
+      // Note: We allow overlaps but log a warning - business might want multiple overlapping seasons
+    }
+
+    return this.repository.create({
+      ...dto,
+      startDate,
+      endDate,
+      isActive: dto.isActive ?? true,
+    });
+  }
+
+  async update(id: string, tenantId: string, dto: UpdateSeasonalAdjustmentDto): Promise<SeasonalRate> {
+    this.logger.log(`Updating seasonal adjustment ${id}`);
+
+    const existing = await this.findById(id, tenantId);
+
+    // Validate date range if both dates are provided
+    if (dto.startDate && dto.endDate) {
+      const startDate = new Date(dto.startDate);
+      const endDate = new Date(dto.endDate);
+
+      if (endDate <= startDate) {
+        throw new BadRequestException('End date must be after start date');
+      }
+
+      // Check for overlapping seasons (excluding current record)
+      const overlapping = await this.repository.checkOverlap(
+        existing.tenantId,
+        existing.hotelId,
+        existing.roomTypeId,
+        startDate,
+        endDate,
+        id,
+      );
+
+      if (overlapping.length > 0) {
+        this.logger.warn(`Overlapping seasonal adjustments found`);
+      }
+    }
+
+    // Build update data with proper type conversion
+    const updateData: Partial<SeasonalRate> = {};
+
+    if (dto.seasonName !== undefined) {
+      updateData.seasonName = dto.seasonName;
+    }
+    if (dto.adjustmentType !== undefined) {
+      updateData.adjustmentType = dto.adjustmentType;
+    }
+    if (dto.adjustmentValue !== undefined) {
+      updateData.adjustmentValue = dto.adjustmentValue;
+    }
+    if (dto.description !== undefined) {
+      updateData.description = dto.description;
+    }
+    if (dto.isActive !== undefined) {
+      updateData.isActive = dto.isActive;
+    }
+    if (dto.startDate) {
+      updateData.startDate = new Date(dto.startDate);
+    }
+    if (dto.endDate) {
+      updateData.endDate = new Date(dto.endDate);
+    }
+
+    const updated = await this.repository.update(id, tenantId, updateData);
+    if (!updated) {
+      throw new NotFoundException(`Seasonal adjustment with ID ${id} not found`);
+    }
+
+    return updated;
+  }
+
+  async delete(id: string, tenantId: string): Promise<void> {
+    this.logger.log(`Deleting seasonal adjustment ${id}`);
+
+    const deleted = await this.repository.delete(id, tenantId);
+    if (!deleted) {
+      throw new NotFoundException(`Seasonal adjustment with ID ${id} not found`);
+    }
+  }
+
+  async findApplicableSeasons(
+    tenantId: string,
+    hotelId: string,
+    roomTypeId: string,
+    date: Date,
+  ): Promise<SeasonalRate[]> {
+    this.logger.log(`Finding applicable seasons for room type ${roomTypeId} on ${date.toISOString()}`);
+    return this.repository.findByRoomTypeAndDate(tenantId, hotelId, roomTypeId, date);
+  }
+}

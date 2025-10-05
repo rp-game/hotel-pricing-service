@@ -278,9 +278,9 @@ export class RatesService {
       tenantId, hotelId, roomTypeId, checkIn, checkOut, nights
     );
     
-    // 4. Apply seasonal rate adjustments
+    // 4. Apply seasonal rate adjustments (now with baseRate parameter)
     const seasonalAdjustment = await this.calculateSeasonalAdjustments(
-      tenantId, hotelId, roomTypeId, checkIn, checkOut
+      tenantId, hotelId, roomTypeId, checkIn, checkOut, baseRate
     );
     
     // 5. Apply promotion discounts
@@ -855,23 +855,23 @@ export class RatesService {
     hotelId: string,
     roomTypeId: string,
     checkIn: string,
-    checkOut: string
+    checkOut: string,
+    baseRate?: number
   ): Promise<number> {
     const checkInDate = new Date(checkIn);
     const checkOutDate = new Date(checkOut);
     
-    // Find applicable seasonal rates
-    const seasonalRates = await this.seasonalRateRepository.find({
-      where: {
-        tenantId,
-        hotelId,
-        roomTypeId,
-        isActive: true,
-        startDate: Between(new Date('1900-01-01'), checkOutDate),
-        endDate: Between(checkInDate, new Date('2100-12-31')),
-      },
-      order: { adjustmentValue: 'DESC' }, // Apply highest adjustment first
-    });
+    // Find applicable seasonal rates that overlap with the stay period
+    const seasonalRates = await this.seasonalRateRepository
+      .createQueryBuilder('seasonal')
+      .where('seasonal.tenantId = :tenantId', { tenantId })
+      .andWhere('seasonal.hotelId = :hotelId', { hotelId })
+      .andWhere('seasonal.roomTypeId = :roomTypeId', { roomTypeId })
+      .andWhere('seasonal.isActive = :isActive', { isActive: true })
+      .andWhere('seasonal.startDate <= :checkOut', { checkOut: checkOutDate })
+      .andWhere('seasonal.endDate >= :checkIn', { checkIn: checkInDate })
+      .orderBy('seasonal.adjustmentValue', 'DESC') // Apply highest adjustment first
+      .getMany();
     
     if (!seasonalRates.length) {
       return 0;
@@ -882,10 +882,17 @@ export class RatesService {
     const adjustmentValue = Number(seasonalRate.adjustmentValue);
     
     if (seasonalRate.adjustmentType === RateAdjustmentType.PERCENTAGE) {
-      // For percentage, we'll apply to base rate during final calculation
-      return adjustmentValue; // Return percentage for now
+      // For percentage-based adjustments, we need the base rate to calculate the amount
+      // If base rate is not provided, return 0 (will be calculated later with proper base rate)
+      if (!baseRate) {
+        this.logger.warn('Cannot calculate percentage-based seasonal adjustment without base rate');
+        return 0;
+      }
+      // Calculate the adjustment amount based on percentage
+      const adjustmentAmount = (baseRate * adjustmentValue) / 100;
+      return adjustmentAmount;
     } else {
-      // For fixed amount
+      // For fixed amount adjustments
       return adjustmentValue;
     }
   }
