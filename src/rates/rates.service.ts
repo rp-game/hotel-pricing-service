@@ -38,7 +38,41 @@ export class RatesService {
     private yieldManagementService: YieldManagementService,
     @Inject('CHANNEL_SERVICE')
     private channelServiceClient: ClientProxy,
+    @Inject('INVENTORY_SERVICE')
+    private inventoryServiceClient: ClientProxy,
   ) {}
+
+  /**
+   * Fetch room type names from inventory service
+   */
+  private async getRoomTypeNames(tenantId: string, hotelId: string, roomTypeIds: string[]): Promise<Map<string, string>> {
+    this.logger.log(`Fetching room type names for ${roomTypeIds.length} room types from inventory service`);
+    try {
+      const response = await firstValueFrom(
+        this.inventoryServiceClient.send('inventory.room-types.get-by-ids', {
+          tenantId,
+          hotelId,
+          roomTypeIds,
+        })
+      );
+
+      this.logger.log(`Inventory service response: ${JSON.stringify(response)}`);
+
+      const roomTypeMap = new Map<string, string>();
+      if (response.success && response.data) {
+        for (const roomType of response.data) {
+          roomTypeMap.set(roomType.id, roomType.name);
+        }
+        this.logger.log(`Successfully mapped ${roomTypeMap.size} room type names`);
+      } else {
+        this.logger.warn(`Inventory service returned unsuccessful response: ${JSON.stringify(response)}`);
+      }
+      return roomTypeMap;
+    } catch (error) {
+      this.logger.error(`Failed to fetch room type names from inventory service: ${error.message}`, error.stack);
+      return new Map<string, string>();
+    }
+  }
 
   /**
    * Get room rates based on criteria
@@ -49,41 +83,73 @@ export class RatesService {
     try {
       const { tenantId, hotelId, checkIn, checkOut, roomTypeId } = getRatesDto;
       
-      // Get base rates for all room types or specific room type
-      const baseRateConditions: any = {
-        tenantId,
-        hotelId,
-        isActive: true,
-      };
+      // Fetch room types from inventory service
+      this.logger.log(`Fetching room types from inventory service for hotel ${hotelId}`);
+      const roomTypesResponse = await firstValueFrom(
+        this.inventoryServiceClient.send('inventory.roomTypes.findAll', {
+          tenantId,
+          hotelId,
+        })
+      );
       
+      if (!roomTypesResponse.success) {
+        this.logger.error('Failed to fetch room types from inventory service');
+        return {
+          tenantId,
+          hotelId,
+          roomTypes: [],
+        };
+      }
+
+      let roomTypesData = roomTypesResponse.data?.data || [];
+
+      // Filter by specific room type if requested
       if (roomTypeId) {
-        baseRateConditions.roomTypeId = roomTypeId;
+        roomTypesData = roomTypesData.filter((rt: any) => rt.id === roomTypeId);
       }
+
+      this.logger.log(`Found ${roomTypesData.length} room types from inventory`);
       
-      const baseRates = await this.baseRateRepository.find({
-        where: baseRateConditions,
-        order: { roomTypeId: 'ASC', createdAt: 'DESC' },
-      });
-      
-      // Group by room type and get the most recent rate for each
-      const roomTypeRates = new Map<string, any>();
-      
-      for (const rate of baseRates) {
-        if (!roomTypeRates.has(rate.roomTypeId)) {
-          roomTypeRates.set(rate.roomTypeId, rate);
-        }
-      }
-      
-      // Calculate rates for each room type
+      // For each room type, find its base rates
       const roomTypes = await Promise.all(
-        Array.from(roomTypeRates.entries()).map(async ([roomTypeId, baseRate]) => {
+        roomTypesData.map(async (roomType: any) => {
           try {
+            // Find the most recent active base rate for this room type
+            const baseRate = await this.baseRateRepository.findOne({
+              where: {
+                tenantId,
+                hotelId,
+                roomTypeId: roomType.id,
+                isActive: true,
+              },
+              order: { createdAt: 'DESC' },
+            });
+            
+            // If no base rate exists, return room type with default values
+            if (!baseRate) {
+              this.logger.log(`No base rate found for room type ${roomType.id}`);
+              return {
+                id: null, // No rate ID
+                roomTypeId: roomType.id,
+                roomTypeName: roomType.name,
+                baseRate: 0,
+                currentRate: 0,
+                currency: 'VND',
+                availableRooms: 0,
+                rateDetails: {
+                  weekdayRate: 0,
+                  weekendRate: 0,
+                  extraPersonCharge: 0,
+                },
+              };
+            }
+            
             // Calculate dynamic rate if check-in/check-out dates are provided
             let currentRate = Number(baseRate.basePrice);
             let rateDetails = {
               weekdayRate: Number(baseRate.basePrice),
               weekendRate: Number(baseRate.basePrice),
-              extraPersonCharge: Number(baseRate.extraPersonCharge || 0),
+              extraPersonCharge: 0,
             };
             
             if (checkIn && checkOut) {
@@ -91,7 +157,7 @@ export class RatesService {
               const calculatedRate = await this.calculateRate({
                 tenantId,
                 hotelId,
-                roomTypeId,
+                roomTypeId: roomType.id,
                 checkIn,
                 checkOut,
                 guests: 1, // Default to 1 guest
@@ -112,7 +178,7 @@ export class RatesService {
               while (currentDate < checkOutDate) {
                 const dayOfWeek = currentDate.getDay();
                 const dayRate = await this.getBaseRateForDateRange(
-                  tenantId, hotelId, roomTypeId, 
+                  tenantId, hotelId, roomType.id, 
                   currentDate.toISOString().split('T')[0],
                   new Date(currentDate.getTime() + 24 * 60 * 60 * 1000).toISOString().split('T')[0]
                 );
@@ -131,33 +197,36 @@ export class RatesService {
               rateDetails = {
                 weekdayRate: weekdayCount > 0 ? Math.round(weekdayTotal / weekdayCount) : currentRate,
                 weekendRate: weekendCount > 0 ? Math.round(weekendTotal / weekendCount) : currentRate,
-                extraPersonCharge: Number(baseRate.extraPersonCharge || 0),
+                extraPersonCharge: 0,
               };
             }
             
             return {
-              roomTypeId,
-              name: baseRate.roomTypeName || `Room Type ${roomTypeId}`,
+              id: baseRate.id, // Rate ID (primary key of base_rates)
+              roomTypeId: roomType.id,
+              roomTypeName: roomType.name,
               baseRate: Number(baseRate.basePrice),
               currentRate: Math.round(currentRate * 100) / 100,
-              currency: baseRate.currency || 'USD',
-              availableRooms: baseRate.availableRooms || 0,
+              currency: 'VND',
+              availableRooms: 0,
               rateDetails,
             };
           } catch (error) {
-            this.logger.error(`Error calculating rate for room type ${roomTypeId}:`, error);
-            // Return basic rate info if calculation fails
+            this.logger.error(`Error calculating rate for room type ${roomType.id}:`, error);
+            
+            // Return basic info if calculation fails
             return {
-              roomTypeId,
-              name: baseRate.roomTypeName || `Room Type ${roomTypeId}`,
-              baseRate: Number(baseRate.basePrice),
-              currentRate: Number(baseRate.basePrice),
-              currency: baseRate.currency || 'USD',
-              availableRooms: baseRate.availableRooms || 0,
+              id: null,
+              roomTypeId: roomType.id,
+              roomTypeName: roomType.name,
+              baseRate: 0,
+              currentRate: 0,
+              currency: 'VND',
+              availableRooms: 0,
               rateDetails: {
-                weekdayRate: Number(baseRate.basePrice),
-                weekendRate: Number(baseRate.basePrice),
-                extraPersonCharge: Number(baseRate.extraPersonCharge || 0),
+                weekdayRate: 0,
+                weekendRate: 0,
+                extraPersonCharge: 0,
               },
             };
           }
@@ -171,7 +240,7 @@ export class RatesService {
       };
     } catch (error) {
       this.logger.error('Error in getRates:', error);
-      // Return empty result if database query fails
+      // Return empty result if query fails
       return {
         tenantId: getRatesDto.tenantId,
         hotelId: getRatesDto.hotelId,

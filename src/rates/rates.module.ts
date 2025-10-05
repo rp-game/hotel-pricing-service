@@ -31,6 +31,17 @@ import { RatePlansModule } from '../rate-plans/rate-plans.module';
         }),
         inject: [ConfigService],
       },
+      {
+        name: 'INVENTORY_SERVICE',
+        imports: [ConfigModule],
+        useFactory: (configService: ConfigService) => ({
+          transport: Transport.NATS,
+          options: {
+            servers: [configService.get<string>('NATS_URL', 'nats://nats:4222')],
+          },
+        }),
+        inject: [ConfigService],
+      },
     ]),
   ],
   controllers: [RatesController, RatesNatsController],
