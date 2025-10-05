@@ -74,6 +74,17 @@ export class ChannelRateMapping {
   @Column({ default: true })
   isActive: boolean;
 
+  // Channel-specific pricing configuration
+  // Used to adjust rates for specific channels (markup, commission, min/max rates)
+  @Column({ type: 'jsonb', nullable: true })
+  pricingConfig?: {
+    markupType?: 'PERCENTAGE' | 'FIXED';
+    markupValue?: number;
+    minRate?: number;
+    maxRate?: number;
+    commissionIncluded?: boolean;
+  };
+
   @ManyToOne(() => RatePlan, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'rate_plan_id' })
   ratePlan: RatePlan;

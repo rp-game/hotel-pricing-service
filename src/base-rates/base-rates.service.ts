@@ -7,7 +7,7 @@ import { GetBaseRatesDto } from './dto/get-base-rates.dto';
 import { SetSeasonalRateDto } from './dto/set-seasonal-rate.dto';
 import { SetChannelRateDto } from './dto/set-channel-rate.dto';
 import { RateAdjustmentType } from 'src/common/enums/rate-adjustment-type.enum';
-import { BaseRate } from '../database/entities/base-rate.entity';
+import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
 import { SeasonalRate } from '../database/entities/seasonal-rate.entity';
 import { ChannelRate } from '../database/entities/channel-rate.entity';
 
@@ -16,8 +16,8 @@ export class BaseRatesService {
   private readonly logger = new Logger(BaseRatesService.name);
 
   constructor(
-    @InjectRepository(BaseRate)
-    private readonly baseRateRepository: Repository<BaseRate>,
+    @InjectRepository(RatePlanPricing)
+    private readonly baseRateRepository: Repository<RatePlanPricing>,
     @InjectRepository(SeasonalRate)
     private readonly seasonalRateRepository: Repository<SeasonalRate>,
     @InjectRepository(ChannelRate)
@@ -406,7 +406,7 @@ export class BaseRatesService {
   }
 
   // Helper methods
-  private formatBaseRateResponse(rate: BaseRate) {
+  private formatBaseRateResponse(rate: RatePlanPricing) {
     return {
       id: rate.id,
       tenantId: rate.tenantId,

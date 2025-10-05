@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import { BaseSeeder } from './base.seeder';
-import { BaseRate } from '../entities/base-rate.entity';
+import { RatePlanPricing } from '../entities/rate-plan-pricing.entity';
 import { SeasonalRate } from '../entities/seasonal-rate.entity';
 import { Promotion } from '../entities/promotion.entity';
 import { RateAdjustmentType } from '../../common/enums/rate-adjustment-type.enum';
@@ -11,8 +11,8 @@ import { RateAdjustmentType } from '../../common/enums/rate-adjustment-type.enum
 export class PricingSeeder extends BaseSeeder {
   constructor(
     @InjectDataSource() dataSource: DataSource,
-    @InjectRepository(BaseRate)
-    private readonly baseRateRepository: Repository<BaseRate>,
+    @InjectRepository(RatePlanPricing)
+    private readonly baseRateRepository: Repository<RatePlanPricing>,
     @InjectRepository(SeasonalRate)
     private readonly seasonalRateRepository: Repository<SeasonalRate>,
     @InjectRepository(Promotion)

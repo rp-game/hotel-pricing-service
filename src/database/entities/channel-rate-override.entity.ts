@@ -8,7 +8,7 @@ import {
   UpdateDateColumn,
   Index,
 } from 'typeorm';
-import { BaseRate } from './base-rate.entity';
+import { RatePlanPricing } from './rate-plan-pricing.entity';
 
 /**
  * ChannelRateOverride Entity
@@ -46,9 +46,9 @@ export class ChannelRateOverride {
   @Column({ default: true })
   isActive: boolean;
 
-  @ManyToOne(() => BaseRate, { onDelete: 'CASCADE' })
+  @ManyToOne(() => RatePlanPricing, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'base_rate_id' })
-  baseRate: BaseRate;
+  baseRate: RatePlanPricing;
 
   @CreateDateColumn()
   createdAt: Date;

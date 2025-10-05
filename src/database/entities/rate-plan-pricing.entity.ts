@@ -1,12 +1,34 @@
 import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 import { RatePlan } from './rate-plan.entity';
 
-@Entity()
+/**
+ * RatePlanPricing Entity
+ *
+ * Represents detailed pricing for rate plans with date ranges and day-of-week pricing.
+ * This is Layer 2 - Advanced pricing per rate plan.
+ *
+ * Purpose:
+ * - Store detailed pricing for each rate plan
+ * - Support date ranges (seasonal pricing)
+ * - Support day-of-week pricing (Monday-Sunday)
+ * - Support occupancy and length-of-stay rules
+ *
+ * Architecture: rate_plan_pricing belongs to a rate plan (NOT independent)
+ *
+ * Example:
+ * - Rate Plan "Early Bird" for room "Deluxe"
+ * - Summer season (Jun 1 - Aug 31)
+ * - Mon-Thu: 1,500,000 VND, Fri-Sun: 1,800,000 VND
+ *
+ * Previously named: BaseRate (renamed for clarity)
+ * See: /documents/PRICING-REFACTOR-PLAN.md
+ */
+@Entity('rate_plan_pricing')
 @Index('base_rates_tenantid_hotelid_idx', ['tenantId', 'hotelId'])
 @Index('base_rates_roomtypeid_idx', ['roomTypeId'])
 @Index('base_rates_startdate_enddate_idx', ['startDate', 'endDate'])
 @Index('base_rates_rate_plan_idx', ['ratePlanId'])
-export class BaseRate {
+export class RatePlanPricing {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

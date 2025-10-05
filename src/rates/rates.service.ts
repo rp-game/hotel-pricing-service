@@ -9,7 +9,7 @@ import { UpdateRateDto } from './dto/update-rate.dto';
 import { SyncRatesDto } from './dto/sync-rates.dto';
 import { CreateRateDto } from './dto/create-rate.dto';
 import { BulkRateDto } from './dto/bulk-rate.dto';
-import { BaseRate } from '../database/entities/base-rate.entity';
+import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
 import { SeasonalRate } from '../database/entities/seasonal-rate.entity';
 import { DynamicPricingRule } from '../database/entities/dynamic-pricing-rule.entity';
 import { OccupancyData } from '../database/entities/occupancy-data.entity';
@@ -17,14 +17,15 @@ import { Promotion } from '../database/entities/promotion.entity';
 import { ChannelRateOverride } from '../database/entities/channel-rate-override.entity';
 import { YieldManagementService } from '../yield-management/yield-management.service';
 import { RateAdjustmentType } from '../common/enums/rate-adjustment-type.enum';
+import { RoomTypeBaseRatesService } from '../room-type-base-rates/room-type-base-rates.service';
 
 @Injectable()
 export class RatesService {
   private readonly logger = new Logger(RatesService.name);
 
   constructor(
-    @InjectRepository(BaseRate)
-    public baseRateRepository: Repository<BaseRate>, // Public to allow NATS controller access
+    @InjectRepository(RatePlanPricing)
+    public baseRateRepository: Repository<RatePlanPricing>, // Public to allow NATS controller access
     @InjectRepository(SeasonalRate)
     private seasonalRateRepository: Repository<SeasonalRate>,
     @InjectRepository(DynamicPricingRule)
@@ -36,6 +37,7 @@ export class RatesService {
     @InjectRepository(ChannelRateOverride)
     public channelRateOverrideRepository: Repository<ChannelRateOverride>, // Public for NATS controller access
     private yieldManagementService: YieldManagementService,
+    private roomTypeBaseRatesService: RoomTypeBaseRatesService,
     @Inject('CHANNEL_SERVICE')
     private channelServiceClient: ClientProxy,
     @Inject('INVENTORY_SERVICE')
@@ -631,7 +633,7 @@ export class RatesService {
     hotelId: string,
     roomTypeId: string,
     date: Date
-  ): Promise<BaseRate | null> {
+  ): Promise<RatePlanPricing | null> {
     try {
       // Query with proper date range filtering in WHERE clause
       const rate = await this.baseRateRepository.findOne({
@@ -656,7 +658,13 @@ export class RatesService {
   }
 
   /**
-   * Get base rate for room type within date range with day-of-week pricing
+   * Get base rate for room type within date range with new layered approach
+   *
+   * Layer 1 (Foundation): room_type_base_rates.base_rate
+   * Layer 2 (Advanced): rate_plan_pricing with date ranges and day-of-week pricing
+   *
+   * For 3★ hotels: Use Layer 1 only (simple)
+   * For 4★+ hotels: Check Layer 2 for date-specific overrides
    */
   private async getBaseRateForDateRange(
     tenantId: string,
@@ -667,8 +675,20 @@ export class RatesService {
   ): Promise<number> {
     const checkInDate = new Date(checkIn);
     const checkOutDate = new Date(checkOut);
-    
-    const baseRateRecord = await this.baseRateRepository.findOne({
+
+    // Layer 1: Get foundation base rate from room_type_base_rates
+    let foundationRate: number;
+    try {
+      const roomTypeBaseRate = await this.roomTypeBaseRatesService.findOne(tenantId, hotelId, roomTypeId);
+      foundationRate = Number(roomTypeBaseRate.baseRate);
+      this.logger.log(`Foundation rate for room type ${roomTypeId}: ${foundationRate}`);
+    } catch (error) {
+      this.logger.warn(`No foundation rate found for room type ${roomTypeId}, using default`);
+      foundationRate = 100; // Default fallback
+    }
+
+    // Layer 2: Check for advanced pricing in rate_plan_pricing (date-specific overrides)
+    const ratePlanPricing = await this.baseRateRepository.findOne({
       where: {
         tenantId,
         hotelId,
@@ -679,52 +699,56 @@ export class RatesService {
       },
       order: { createdAt: 'DESC' },
     });
-    
-    if (!baseRateRecord) {
-      this.logger.warn(`No base rate found for room type ${roomTypeId}, using default`);
-      return 100; // Default rate
+
+    // If no advanced pricing found, return foundation rate
+    if (!ratePlanPricing) {
+      this.logger.log(`No advanced pricing found, using foundation rate: ${foundationRate}`);
+      return foundationRate;
     }
-    
-    // Calculate average rate based on day-of-week pricing
+
+    // Calculate average rate based on day-of-week pricing from Layer 2
     let totalRate = 0;
     let nights = 0;
-    
+
     const currentDate = new Date(checkInDate);
     while (currentDate < checkOutDate) {
       const dayOfWeek = currentDate.getDay(); // 0=Sunday, 1=Monday, ..., 6=Saturday
-      let dayRate = Number(baseRateRecord.basePrice);
-      
-      // Apply day-specific pricing if available
+      let dayRate = Number(ratePlanPricing.basePrice) || foundationRate;
+
+      // Apply day-specific pricing if available from Layer 2
       switch (dayOfWeek) {
         case 0:
-          dayRate = Number(baseRateRecord.sundayPrice) || dayRate;
+          dayRate = Number(ratePlanPricing.sundayPrice) || dayRate;
           break;
         case 1:
-          dayRate = Number(baseRateRecord.mondayPrice) || dayRate;
+          dayRate = Number(ratePlanPricing.mondayPrice) || dayRate;
           break;
         case 2:
-          dayRate = Number(baseRateRecord.tuesdayPrice) || dayRate;
+          dayRate = Number(ratePlanPricing.tuesdayPrice) || dayRate;
           break;
         case 3:
-          dayRate = Number(baseRateRecord.wednesdayPrice) || dayRate;
+          dayRate = Number(ratePlanPricing.wednesdayPrice) || dayRate;
           break;
         case 4:
-          dayRate = Number(baseRateRecord.thursdayPrice) || dayRate;
+          dayRate = Number(ratePlanPricing.thursdayPrice) || dayRate;
           break;
         case 5:
-          dayRate = Number(baseRateRecord.fridayPrice) || dayRate;
+          dayRate = Number(ratePlanPricing.fridayPrice) || dayRate;
           break;
         case 6:
-          dayRate = Number(baseRateRecord.saturdayPrice) || dayRate;
+          dayRate = Number(ratePlanPricing.saturdayPrice) || dayRate;
           break;
       }
-      
+
       totalRate += dayRate;
       nights++;
       currentDate.setDate(currentDate.getDate() + 1);
     }
-    
-    return nights > 0 ? totalRate / nights : Number(baseRateRecord.basePrice);
+
+    const finalRate = nights > 0 ? totalRate / nights : (Number(ratePlanPricing.basePrice) || foundationRate);
+    this.logger.log(`Calculated rate with advanced pricing for ${nights} nights: ${finalRate}`);
+
+    return finalRate;
   }
 
   /**

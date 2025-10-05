@@ -13,6 +13,7 @@ import { EventsModule } from './events/events.module';
 import { CacheModule } from './cache/cache.module';
 import { DatabaseModule } from './database/database.module';
 import { RoomMovePricingModule } from './room-move-pricing/room-move-pricing.module';
+import { RoomTypeBaseRatesModule } from './room-type-base-rates/room-type-base-rates.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import * as entities from './database/entities';
 import { SeedingModule } from './database/seeders/seeding.module';
@@ -44,6 +45,7 @@ import { SeedingModule } from './database/seeders/seeding.module';
     EventsModule,
     CacheModule,
     RoomMovePricingModule,
+    RoomTypeBaseRatesModule,
     SeedingModule,
   ],
   controllers: [AppController],

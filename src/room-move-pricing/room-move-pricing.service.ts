@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { RatesService } from '../rates/rates.service';
-import { BaseRate } from '../database/entities/base-rate.entity';
+import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
 import { PriceHistory } from '../database/entities/price-history.entity';
 import { MovePricingResult } from './interfaces/room-move-pricing.interface';
 
@@ -12,8 +12,8 @@ export class RoomMovePricingService {
 
   constructor(
     private readonly ratesService: RatesService,
-    @InjectRepository(BaseRate)
-    private baseRateRepository: Repository<BaseRate>,
+    @InjectRepository(RatePlanPricing)
+    private baseRateRepository: Repository<RatePlanPricing>,
     @InjectRepository(PriceHistory)
     private priceHistoryRepository: Repository<PriceHistory>,
   ) {}

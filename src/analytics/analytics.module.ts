@@ -3,13 +3,13 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AnalyticsController } from './analytics.controller';
 import { AnalyticsService } from './analytics.service';
 import { OccupancyData } from 'src/database/entities/occupancy-data.entity';
-import { BaseRate } from 'src/database/entities/base-rate.entity';
+import { RatePlanPricing } from 'src/database/entities/rate-plan-pricing.entity';
 import { Promotion } from 'src/database/entities/promotion.entity';
 import { OccupancyDataRepository, BaseRateRepository, PromotionRepository } from 'src/database/repositories';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([OccupancyData, BaseRate, Promotion]),
+    TypeOrmModule.forFeature([OccupancyData, RatePlanPricing, Promotion]),
   ],
   controllers: [AnalyticsController],
   providers: [

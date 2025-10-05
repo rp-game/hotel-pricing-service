@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { BaseRate } from '../entities/base-rate.entity';
+import { RatePlanPricing } from '../entities/rate-plan-pricing.entity';
 import { SeasonalRate } from '../entities/seasonal-rate.entity';
 import { Promotion } from '../entities/promotion.entity';
 import { PricingSeeder } from './pricing.seeder';
@@ -8,7 +8,7 @@ import { PricingSeeder } from './pricing.seeder';
 @Module({
   imports: [
     TypeOrmModule.forFeature([
-      BaseRate,
+      RatePlanPricing,
       SeasonalRate,
       Promotion
     ])

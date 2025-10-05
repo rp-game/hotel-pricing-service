@@ -1,13 +1,13 @@
 import { Repository } from 'typeorm';
-import { BaseRate } from '../entities/base-rate.entity';
+import { RatePlanPricing } from '../entities/rate-plan-pricing.entity';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 
 @Injectable()
 export class BaseRateRepository {
   constructor(
-    @InjectRepository(BaseRate)
-    private repository: Repository<BaseRate>,
+    @InjectRepository(RatePlanPricing)
+    private repository: Repository<RatePlanPricing>,
   ) {}
   /**
    * Find base rates by hotel ID and room type ID
@@ -15,7 +15,7 @@ export class BaseRateRepository {
    * @param roomTypeId Room type ID
    * @returns Base rates
    */
-  async findByHotelAndRoomType(hotelId: string, roomTypeId: string): Promise<BaseRate[]> {
+  async findByHotelAndRoomType(hotelId: string, roomTypeId: string): Promise<RatePlanPricing[]> {
     return this.repository.find({
       where: {
         hotelId,
@@ -41,7 +41,7 @@ export class BaseRateRepository {
     roomTypeId: string,
     startDate: Date,
     endDate: Date,
-  ): Promise<BaseRate[]> {
+  ): Promise<RatePlanPricing[]> {
     return this.repository.createQueryBuilder('baseRate')
       .where('baseRate.hotelId = :hotelId', { hotelId })
       .andWhere('baseRate.roomTypeId = :roomTypeId', { roomTypeId })
@@ -65,7 +65,7 @@ export class BaseRateRepository {
     hotelId: string,
     roomTypeId: string,
     date: Date,
-  ): Promise<BaseRate> {
+  ): Promise<RatePlanPricing> {
     return this.repository.createQueryBuilder('baseRate')
       .where('baseRate.hotelId = :hotelId', { hotelId })
       .andWhere('baseRate.roomTypeId = :roomTypeId', { roomTypeId })
@@ -81,7 +81,7 @@ export class BaseRateRepository {
    * @param roomTypeId Optional room type ID filter
    * @returns Base rates
    */
-  async findByHotel(hotelId: string, roomTypeId?: string): Promise<BaseRate[]> {
+  async findByHotel(hotelId: string, roomTypeId?: string): Promise<RatePlanPricing[]> {
     const whereClause: any = {
       hotelId,
       isActive: true,

@@ -5,7 +5,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { RatesController } from './rates.controller';
 import { RatesNatsController } from './rates-nats.controller';
 import { RatesService } from './rates.service';
-import { BaseRate } from '../database/entities/base-rate.entity';
+import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
 import { SeasonalRate } from '../database/entities/seasonal-rate.entity';
 import { DynamicPricingRule } from '../database/entities/dynamic-pricing-rule.entity';
 import { OccupancyData } from '../database/entities/occupancy-data.entity';
@@ -13,12 +13,14 @@ import { Promotion } from '../database/entities/promotion.entity';
 import { ChannelRateOverride } from '../database/entities/channel-rate-override.entity';
 import { YieldManagementModule } from '../yield-management/yield-management.module';
 import { RatePlansModule } from '../rate-plans/rate-plans.module';
+import { RoomTypeBaseRatesModule } from '../room-type-base-rates/room-type-base-rates.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([BaseRate, SeasonalRate, DynamicPricingRule, OccupancyData, Promotion, ChannelRateOverride]),
+    TypeOrmModule.forFeature([RatePlanPricing, SeasonalRate, DynamicPricingRule, OccupancyData, Promotion, ChannelRateOverride]),
     YieldManagementModule,
     RatePlansModule,
+    RoomTypeBaseRatesModule,
     ClientsModule.registerAsync([
       {
         name: 'CHANNEL_SERVICE',
