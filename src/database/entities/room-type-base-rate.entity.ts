@@ -58,6 +58,31 @@ export class RoomTypeBaseRate {
   baseRate: number;
 
   @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    nullable: true,
+    comment: 'Rate for weekdays (Monday-Thursday)',
+  })
+  weekdayRate?: number;
+
+  @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    nullable: true,
+    comment: 'Rate for weekends (Friday-Sunday)',
+  })
+  weekendRate?: number;
+
+  @Column({
+    type: 'boolean',
+    default: false,
+    comment: 'Enable weekday/weekend pricing instead of base rate',
+  })
+  useWeekdayWeekend: boolean;
+
+  @Column({
     type: 'varchar',
     length: 3,
     default: 'VND',

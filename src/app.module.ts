@@ -15,6 +15,11 @@ import { DatabaseModule } from './database/database.module';
 import { RoomMovePricingModule } from './room-move-pricing/room-move-pricing.module';
 import { RoomTypeBaseRatesModule } from './room-type-base-rates/room-type-base-rates.module';
 import { SeasonalAdjustmentsModule } from './seasonal-adjustments/seasonal-adjustments.module';
+import { DateSpecificRatesModule } from './date-specific-rates/date-specific-rates.module';
+import { ExtraPersonChargesModule } from './extra-person-charges/extra-person-charges.module';
+import { MealPlanRatesModule } from './meal-plan-rates/meal-plan-rates.module';
+import { LosDiscountsModule } from './los-discounts/los-discounts.module';
+import { ChannelPricingModule } from './channel-pricing/channel-pricing.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import * as entities from './database/entities';
 import { SeedingModule } from './database/seeders/seeding.module';
@@ -48,6 +53,11 @@ import { SeedingModule } from './database/seeders/seeding.module';
     RoomMovePricingModule,
     RoomTypeBaseRatesModule,
     SeasonalAdjustmentsModule,
+    DateSpecificRatesModule,
+    ExtraPersonChargesModule,
+    MealPlanRatesModule,
+    LosDiscountsModule,
+    ChannelPricingModule,
     SeedingModule,
   ],
   controllers: [AppController],

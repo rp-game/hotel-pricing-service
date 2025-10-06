@@ -60,6 +60,9 @@ export class RoomTypeBaseRatesNatsController {
       hotelId: string;
       roomTypeId: string;
       baseRate: number;
+      weekdayRate?: number;
+      weekendRate?: number;
+      useWeekdayWeekend?: boolean;
       currency?: string;
       isActive?: boolean;
     },
@@ -69,6 +72,9 @@ export class RoomTypeBaseRatesNatsController {
 
       const rate = await this.service.upsert(data.tenantId, data.hotelId, data.roomTypeId, {
         baseRate: data.baseRate,
+        weekdayRate: data.weekdayRate,
+        weekendRate: data.weekendRate,
+        useWeekdayWeekend: data.useWeekdayWeekend,
         currency: data.currency,
         isActive: data.isActive,
       });
