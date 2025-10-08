@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { YieldManagementController } from './yield-management.controller';
 import { YieldManagementService } from './yield-management.service';
 import { DynamicPricingRule } from 'src/database/entities/dynamic-pricing-rule.entity';
 import { OccupancyData } from 'src/database/entities/occupancy-data.entity';
@@ -11,7 +10,7 @@ import { DynamicPricingRuleRepository, OccupancyDataRepository, BaseRateReposito
   imports: [
     TypeOrmModule.forFeature([DynamicPricingRule, OccupancyData, RatePlanPricing]),
   ],
-  controllers: [YieldManagementController],
+  controllers: [],
   providers: [
     YieldManagementService,
     DynamicPricingRuleRepository,

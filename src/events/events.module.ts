@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ClientsModule, Transport } from '@nestjs/microservices';
 import { EventsService } from './events.service';
-import { EventsController } from './events.controller';
 import { OccupancyData } from 'src/database/entities/occupancy-data.entity';
 import { RatePlanPricing } from 'src/database/entities/rate-plan-pricing.entity';
 import { DynamicPricingRule } from 'src/database/entities/dynamic-pricing-rule.entity';
@@ -23,7 +22,7 @@ import { YieldManagementModule } from '../yield-management/yield-management.modu
       },
     ]),
   ],
-  controllers: [EventsController],
+  controllers: [],
   providers: [
     EventsService,
     OccupancyDataRepository,

@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ClientsModule, Transport } from '@nestjs/microservices';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { RatesController } from './rates.controller';
 import { RatesNatsController } from './rates-nats.controller';
 import { RatesService } from './rates.service';
 import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
@@ -48,7 +47,7 @@ import { SeasonalAdjustmentsModule } from '../seasonal-adjustments/seasonal-adju
       },
     ]),
   ],
-  controllers: [RatesController, RatesNatsController],
+  controllers: [RatesNatsController],
   providers: [RatesService],
   exports: [RatesService],
 })
