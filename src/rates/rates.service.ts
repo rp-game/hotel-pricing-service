@@ -356,7 +356,7 @@ export class RatesService {
       nights,
       baseRate,
       calculatedRate: finalRate,
-      currency: 'USD',
+      currency: 'VND',
       breakdown,
       adjustmentDetails: adjustments.details,
     };
