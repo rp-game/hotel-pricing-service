@@ -112,24 +112,21 @@ export class RatesService {
 
       this.logger.log(`Found ${roomTypesData.length} room types from inventory`);
       
-      // For each room type, find its base rates
+      // For each room type, find its base rates from room_type_base_rates (Layer 1)
       const roomTypes = await Promise.all(
         roomTypesData.map(async (roomType: any) => {
           try {
-            // Find the most recent active base rate for this room type
-            const baseRate = await this.baseRateRepository.findOne({
-              where: {
-                tenantId,
-                hotelId,
-                roomTypeId: roomType.id,
-                isActive: true,
-              },
-              order: { createdAt: 'DESC' },
-            });
-            
+            // Find the base rate from room_type_base_rates (Layer 1 - Foundation)
+            let baseRate;
+            try {
+              baseRate = await this.roomTypeBaseRatesService.findOne(tenantId, hotelId, roomType.id);
+            } catch (error) {
+              this.logger.log(`No base rate found for room type ${roomType.id}`);
+              baseRate = null;
+            }
+
             // If no base rate exists, return room type with default values
             if (!baseRate) {
-              this.logger.log(`No base rate found for room type ${roomType.id}`);
               return {
                 id: null, // No rate ID
                 roomTypeId: roomType.id,
@@ -147,10 +144,10 @@ export class RatesService {
             }
             
             // Calculate dynamic rate if check-in/check-out dates are provided
-            let currentRate = Number(baseRate.basePrice);
+            let currentRate = Number(baseRate.baseRate);
             let rateDetails = {
-              weekdayRate: Number(baseRate.basePrice),
-              weekendRate: Number(baseRate.basePrice),
+              weekdayRate: Number(baseRate.baseRate),
+              weekendRate: Number(baseRate.baseRate),
               extraPersonCharge: 0,
             };
             
@@ -207,7 +204,7 @@ export class RatesService {
               id: baseRate.id, // Rate ID (primary key of base_rates)
               roomTypeId: roomType.id,
               roomTypeName: roomType.name,
-              baseRate: Number(baseRate.basePrice),
+              baseRate: Number(baseRate.baseRate),
               currentRate: Math.round(currentRate * 100) / 100,
               currency: 'VND',
               availableRooms: 0,
