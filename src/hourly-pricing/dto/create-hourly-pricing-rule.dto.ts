@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
   IsUUID,
   IsArray,
@@ -11,7 +12,7 @@ import {
   IsDateString,
   Min,
   Max,
-  Type,
+  IsString,
 } from 'class-validator';
 import { HourlyBlockDto } from './hourly-block.dto';
 

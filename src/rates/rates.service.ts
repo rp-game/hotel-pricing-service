@@ -18,6 +18,7 @@ import { ChannelRateOverride } from '../database/entities/channel-rate-override.
 import { YieldManagementService } from '../yield-management/yield-management.service';
 import { RateAdjustmentType } from '../common/enums/rate-adjustment-type.enum';
 import { RoomTypeBaseRatesService } from '../room-type-base-rates/room-type-base-rates.service';
+import { HourlyPricingService } from '../hourly-pricing/hourly-pricing.service';
 
 @Injectable()
 export class RatesService {
@@ -38,6 +39,7 @@ export class RatesService {
     public channelRateOverrideRepository: Repository<ChannelRateOverride>, // Public for NATS controller access
     private yieldManagementService: YieldManagementService,
     private roomTypeBaseRatesService: RoomTypeBaseRatesService,
+    private hourlyPricingService: HourlyPricingService,
     @Inject('CHANNEL_SERVICE')
     private channelServiceClient: ClientProxy,
     @Inject('INVENTORY_SERVICE')
@@ -280,30 +282,8 @@ export class RatesService {
     let effectiveRate: number;
     let units: number;
     let nights: number; // For backward compatibility
-
-    if (isHourlyBooking) {
-      // For hourly bookings: use hourly rate or fallback to baseRate / 24 (not calculatedRate which may have adjustments)
-      this.logger.log(`HOURLY BOOKING: baseRateEntityObj=${JSON.stringify(baseRateEntityObj)}, calculatedRate=${calculatedRate}`);
-      const hourlyRate = baseRateEntityObj?.hourlyRate || (baseRateEntityObj?.baseRate / 24) || (calculatedRate / 24);
-      this.logger.log(`HOURLY BOOKING: calculated hourlyRate=${hourlyRate}`);
-      effectiveRate = hourlyRate;
-      units = this.calculateHours(startTime, endTime);
-      this.logger.log(`HOURLY BOOKING: units=${units}`);
-      nights = 1; // Set to 1 for backward compatibility
-    } else {
-      // For overnight bookings: use base rate
-      effectiveRate = calculatedRate;
-      const checkInDate = new Date(checkIn);
-      const checkOutDate = new Date(checkOut);
-      nights = Math.ceil((checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24));
-      units = nights;
-    }
-    
-    // For HOURLY bookings, skip dynamic adjustments (can be added later for peak/off-peak pricing)
-    // For OVERNIGHT bookings, apply all adjustments
-    let finalRate = effectiveRate;
     let breakdown = {
-      baseAmount: effectiveRate,
+      baseAmount: 0,
       seasonalAdjustment: 0,
       occupancyAdjustment: 0,
       lengthOfStayDiscount: 0,
@@ -314,6 +294,82 @@ export class RatesService {
       taxes: 0,
     };
     let adjustmentDetails: string[] = [];
+
+    if (isHourlyBooking) {
+      // Check if advanced hourly pricing rule exists
+      const hourlyRule = await this.hourlyPricingService.findOne(tenantId, hotelId, roomTypeId);
+
+      if (hourlyRule && hourlyRule.isActive) {
+        // Use new advanced calculation with tiered blocks and peak/off-peak adjustments
+        this.logger.log(`HOURLY BOOKING: Using advanced HourlyPricingRule for room type ${roomTypeId}`);
+        try {
+          const calculation = await this.hourlyPricingService.calculateHourlyRate({
+            tenantId,
+            hotelId,
+            roomTypeId,
+            checkIn,
+            startTime,
+            endTime,
+          });
+
+          effectiveRate = calculation.totalRate;
+          units = calculation.breakdown.hours;
+          nights = 1; // Set to 1 for backward compatibility
+
+          // Merge hourly breakdown details into main breakdown
+          breakdown = {
+            baseAmount: calculation.baseAmount,
+            seasonalAdjustment: calculation.dynamicAdjustments?.seasonal || 0,
+            occupancyAdjustment: calculation.dynamicAdjustments?.occupancy || 0,
+            lengthOfStayDiscount: 0,
+            promotionDiscount: calculation.dynamicAdjustments?.promotion || 0,
+            yieldAdjustment: 0,
+            advanceBookingDiscount: 0,
+            lastMinuteDiscount: 0,
+            taxes: 0,
+          };
+          adjustmentDetails = [
+            `Tiered blocks: ${calculation.breakdown.blocks.map(b => `${b.blockName} = ${b.charge} VND`).join(', ')}`,
+            `Peak adjustment: ${calculation.peakAdjustment} VND`,
+            calculation.dynamicAdjustments?.occupancy ? `Occupancy adjustment: ${calculation.dynamicAdjustments.occupancy} VND` : null,
+            calculation.dynamicAdjustments?.seasonal ? `Seasonal adjustment: ${calculation.dynamicAdjustments.seasonal} VND` : null,
+            calculation.dynamicAdjustments?.promotion ? `Promotion adjustment: ${calculation.dynamicAdjustments.promotion} VND` : null,
+          ].filter(Boolean);
+
+          this.logger.log(`HOURLY BOOKING: Calculated total rate=${effectiveRate}, hours=${units}`);
+        } catch (error) {
+          this.logger.warn(`Error calculating advanced hourly pricing, falling back to simple rate: ${error.message}`);
+          // Fallback to simple calculation on error
+          const hourlyRate = baseRateEntityObj?.hourlyRate || (baseRateEntityObj?.baseRate / 24) || (calculatedRate / 24);
+          effectiveRate = hourlyRate;
+          units = this.calculateHours(startTime, endTime);
+          nights = 1;
+        }
+      } else {
+        // Fallback to simple hourlyRate calculation (backward compatibility)
+        this.logger.log(`HOURLY BOOKING: No active HourlyPricingRule found, using simple hourly rate`);
+        const hourlyRate = baseRateEntityObj?.hourlyRate || (baseRateEntityObj?.baseRate / 24) || (calculatedRate / 24);
+        effectiveRate = hourlyRate;
+        units = this.calculateHours(startTime, endTime);
+        nights = 1; // Set to 1 for backward compatibility
+      }
+    } else {
+      // For overnight bookings: use base rate
+      effectiveRate = calculatedRate;
+      const checkInDate = new Date(checkIn);
+      const checkOutDate = new Date(checkOut);
+      nights = Math.ceil((checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24));
+      units = nights;
+    }
+    
+    // For HOURLY bookings with advanced rules, breakdown is already set above
+    // For OVERNIGHT bookings, apply all adjustments
+    let finalRate = effectiveRate;
+
+    // Only update baseAmount if not already set by advanced hourly pricing
+    if (breakdown.baseAmount === 0) {
+      breakdown.baseAmount = effectiveRate;
+    }
 
     if (!isHourlyBooking) {
       // 3. Get dynamic pricing adjustments (OVERNIGHT only)

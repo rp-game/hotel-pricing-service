@@ -14,6 +14,7 @@ import { YieldManagementModule } from '../yield-management/yield-management.modu
 import { RatePlansModule } from '../rate-plans/rate-plans.module';
 import { RoomTypeBaseRatesModule } from '../room-type-base-rates/room-type-base-rates.module';
 import { SeasonalAdjustmentsModule } from '../seasonal-adjustments/seasonal-adjustments.module';
+import { HourlyPricingModule } from '../hourly-pricing/hourly-pricing.module';
 
 @Module({
   imports: [
@@ -22,6 +23,7 @@ import { SeasonalAdjustmentsModule } from '../seasonal-adjustments/seasonal-adju
     RatePlansModule,
     RoomTypeBaseRatesModule,
     SeasonalAdjustmentsModule,
+    HourlyPricingModule,
     ClientsModule.registerAsync([
       {
         name: 'CHANNEL_SERVICE',
