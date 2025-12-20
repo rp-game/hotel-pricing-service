@@ -85,7 +85,10 @@ export class RatesNatsController {
         channel: payload.channel,
         promoCode: payload.promoCode,
         corporateId: payload.corporateId,
-        loyaltyId: payload.loyaltyId
+        loyaltyId: payload.loyaltyId,
+        bookingType: payload.bookingType,
+        startTime: payload.startTime,
+        endTime: payload.endTime
       };
       
       const result = await this.ratesService.calculateRate(serviceDto);

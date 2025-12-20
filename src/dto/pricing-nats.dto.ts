@@ -1,4 +1,9 @@
-import { IsString, IsUUID, IsOptional, IsNumber, IsDateString, IsBoolean, IsObject, IsArray, Min } from 'class-validator';
+import { IsString, IsUUID, IsOptional, IsNumber, IsDateString, IsBoolean, IsObject, IsArray, Min, IsEnum, Matches, ValidateIf } from 'class-validator';
+
+enum BookingType {
+  OVERNIGHT = 'OVERNIGHT',
+  HOURLY = 'HOURLY',
+}
 
 // Request DTOs
 export class GetRatesRequestDto {
@@ -77,6 +82,20 @@ export class CalculateRateRequestDto {
   @IsNumber()
   @Min(0)
   childCount?: number;
+
+  @IsOptional()
+  @IsEnum(BookingType)
+  bookingType?: BookingType; // OVERNIGHT or HOURLY
+
+  @ValidateIf((o) => o.bookingType === BookingType.HOURLY)
+  @IsOptional()
+  @Matches(/^([0-1][0-9]|2[0-3]):00$/)
+  startTime?: string; // HH:00 format for hourly bookings
+
+  @ValidateIf((o) => o.bookingType === BookingType.HOURLY)
+  @IsOptional()
+  @Matches(/^([0-1][0-9]|2[0-3]):00$/)
+  endTime?: string; // HH:00 format for hourly bookings
 
   @IsOptional()
   @IsString()
@@ -291,7 +310,8 @@ export class RateCalculationResponseDto {
   checkIn: string;
   checkOut: string;
   guests: number;
-  nights: number;
+  nights: number; // For backward compatibility
+  units: number; // New: nights for OVERNIGHT, hours for HOURLY
   baseRate: number;
   calculatedRate: number;
   currency: string;

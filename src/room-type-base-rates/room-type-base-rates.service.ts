@@ -86,6 +86,22 @@ export class RoomTypeBaseRatesService {
       existing.currency = dto.currency || existing.currency;
       existing.isActive = dto.isActive !== undefined ? dto.isActive : existing.isActive;
 
+      // Update hourly rate if provided
+      if ('hourlyRate' in dto && dto.hourlyRate !== undefined) {
+        existing.hourlyRate = dto.hourlyRate;
+      }
+
+      // Update weekday/weekend rates if provided
+      if ('weekdayRate' in dto && dto.weekdayRate !== undefined) {
+        existing.weekdayRate = dto.weekdayRate;
+      }
+      if ('weekendRate' in dto && dto.weekendRate !== undefined) {
+        existing.weekendRate = dto.weekendRate;
+      }
+      if ('useWeekdayWeekend' in dto && dto.useWeekdayWeekend !== undefined) {
+        existing.useWeekdayWeekend = dto.useWeekdayWeekend;
+      }
+
       return this.repository.save(existing);
     } else {
       // Create new
@@ -94,6 +110,10 @@ export class RoomTypeBaseRatesService {
         hotelId,
         roomTypeId,
         baseRate: dto.baseRate,
+        hourlyRate: ('hourlyRate' in dto) ? dto.hourlyRate : undefined,
+        weekdayRate: ('weekdayRate' in dto) ? dto.weekdayRate : undefined,
+        weekendRate: ('weekendRate' in dto) ? dto.weekendRate : undefined,
+        useWeekdayWeekend: ('useWeekdayWeekend' in dto) ? dto.useWeekdayWeekend : false,
         currency: dto.currency || 'VND',
         isActive: dto.isActive !== undefined ? dto.isActive : true,
       });

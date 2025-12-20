@@ -253,96 +253,134 @@ export class RatesService {
    */
   async calculateRate(calculateRateDto: CalculateRateDto) {
     this.logger.log(`Calculating rates with params: ${JSON.stringify(calculateRateDto)}`);
-    
-    const { tenantId, hotelId, roomTypeId, checkIn, checkOut, guests } = calculateRateDto;
-    
-    // 1. Get base rate for the room type and date range
-    const baseRate = await this.getBaseRateForDateRange(
+
+    const { tenantId, hotelId, roomTypeId, checkIn, checkOut, guests, bookingType, startTime, endTime } = calculateRateDto;
+
+    // Determine if this is an hourly booking (default to OVERNIGHT for backward compatibility)
+    const isHourlyBooking = bookingType === 'HOURLY';
+
+    // 1. Get base rate entity for hourly rate support
+    let baseRateEntityObj: any = null;
+    try {
+      baseRateEntityObj = await this.roomTypeBaseRatesService.findOne(tenantId, hotelId, roomTypeId);
+    } catch (error) {
+      this.logger.warn(`No base rate entity found for room type ${roomTypeId}`);
+    }
+
+    // 2. Get the calculated rate for the date range
+    const calculatedRate = await this.getBaseRateForDateRange(
       tenantId, hotelId, roomTypeId, checkIn, checkOut
     );
-    
-    if (!baseRate) {
+
+    if (!calculatedRate) {
       throw new Error(`No base rate found for room type ${roomTypeId}`);
     }
+
+    // 3. Determine effective rate based on booking type
+    let effectiveRate: number;
+    let units: number;
+    let nights: number; // For backward compatibility
+
+    if (isHourlyBooking) {
+      // For hourly bookings: use hourly rate or fallback to baseRate / 24 (not calculatedRate which may have adjustments)
+      this.logger.log(`HOURLY BOOKING: baseRateEntityObj=${JSON.stringify(baseRateEntityObj)}, calculatedRate=${calculatedRate}`);
+      const hourlyRate = baseRateEntityObj?.hourlyRate || (baseRateEntityObj?.baseRate / 24) || (calculatedRate / 24);
+      this.logger.log(`HOURLY BOOKING: calculated hourlyRate=${hourlyRate}`);
+      effectiveRate = hourlyRate;
+      units = this.calculateHours(startTime, endTime);
+      this.logger.log(`HOURLY BOOKING: units=${units}`);
+      nights = 1; // Set to 1 for backward compatibility
+    } else {
+      // For overnight bookings: use base rate
+      effectiveRate = calculatedRate;
+      const checkInDate = new Date(checkIn);
+      const checkOutDate = new Date(checkOut);
+      nights = Math.ceil((checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24));
+      units = nights;
+    }
     
-    // 2. Calculate number of nights
-    const checkInDate = new Date(checkIn);
-    const checkOutDate = new Date(checkOut);
-    const nights = Math.ceil((checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24));
-    
-    // 3. Get dynamic pricing adjustments
-    const adjustments = await this.calculateDynamicAdjustments(
-      tenantId, hotelId, roomTypeId, checkIn, checkOut, nights
-    );
-    
-    // 4. Apply seasonal rate adjustments (now with baseRate parameter)
-    const seasonalAdjustment = await this.calculateSeasonalAdjustments(
-      tenantId, hotelId, roomTypeId, checkIn, checkOut, baseRate
-    );
-    
-    // 5. Apply promotion discounts
-    const promotionDiscount = await this.calculatePromotionDiscounts(
-      tenantId, hotelId, roomTypeId, checkIn, checkOut, guests
-    );
-    
-    // 6. Apply all adjustments to base rate
-    let finalRate = baseRate;
+    // For HOURLY bookings, skip dynamic adjustments (can be added later for peak/off-peak pricing)
+    // For OVERNIGHT bookings, apply all adjustments
+    let finalRate = effectiveRate;
     let breakdown = {
-      baseAmount: baseRate,
-      seasonalAdjustment: seasonalAdjustment,
+      baseAmount: effectiveRate,
+      seasonalAdjustment: 0,
       occupancyAdjustment: 0,
       lengthOfStayDiscount: 0,
-      promotionDiscount: promotionDiscount,
+      promotionDiscount: 0,
       yieldAdjustment: 0,
       advanceBookingDiscount: 0,
       lastMinuteDiscount: 0,
       taxes: 0,
     };
-    
-    // Apply seasonal adjustment first
-    finalRate += seasonalAdjustment;
-    
-    // Apply promotion discount
-    finalRate += promotionDiscount; // Note: promotions are typically negative values
-    
-    // Apply occupancy-based adjustment
-    if (adjustments.occupancyAdjustment !== 0) {
-      const occupancyAmount = (baseRate * adjustments.occupancyAdjustment) / 100;
-      finalRate += occupancyAmount;
-      breakdown.occupancyAdjustment = occupancyAmount;
+    let adjustmentDetails: string[] = [];
+
+    if (!isHourlyBooking) {
+      // 3. Get dynamic pricing adjustments (OVERNIGHT only)
+      const adjustments = await this.calculateDynamicAdjustments(
+        tenantId, hotelId, roomTypeId, checkIn, checkOut, nights
+      );
+
+      // 4. Apply seasonal rate adjustments (OVERNIGHT only)
+      const seasonalAdjustment = await this.calculateSeasonalAdjustments(
+        tenantId, hotelId, roomTypeId, checkIn, checkOut, effectiveRate
+      );
+
+      // 5. Apply promotion discounts (works for both, but typically for OVERNIGHT)
+      const promotionDiscount = await this.calculatePromotionDiscounts(
+        tenantId, hotelId, roomTypeId, checkIn, checkOut, guests
+      );
+
+      breakdown.seasonalAdjustment = seasonalAdjustment;
+      breakdown.promotionDiscount = promotionDiscount;
+
+      // Apply seasonal adjustment first
+      finalRate += seasonalAdjustment;
+
+      // Apply promotion discount
+      finalRate += promotionDiscount; // Note: promotions are typically negative values
+
+      // Apply occupancy-based adjustment
+      if (adjustments.occupancyAdjustment !== 0) {
+        const occupancyAmount = (effectiveRate * adjustments.occupancyAdjustment) / 100;
+        finalRate += occupancyAmount;
+        breakdown.occupancyAdjustment = occupancyAmount;
+      }
+
+      // Apply length of stay discount
+      if (adjustments.lengthOfStayDiscount !== 0) {
+        const losAmount = (effectiveRate * adjustments.lengthOfStayDiscount) / 100;
+        finalRate += losAmount;
+        breakdown.lengthOfStayDiscount = losAmount;
+      }
+
+      // Apply advance booking discount
+      if (adjustments.advanceBookingDiscount !== 0) {
+        const advanceAmount = (effectiveRate * adjustments.advanceBookingDiscount) / 100;
+        finalRate += advanceAmount;
+        breakdown.advanceBookingDiscount = advanceAmount;
+      }
+
+      // Apply last minute discount
+      if (adjustments.lastMinuteDiscount !== 0) {
+        const lastMinuteAmount = (effectiveRate * adjustments.lastMinuteDiscount) / 100;
+        finalRate += lastMinuteAmount;
+        breakdown.lastMinuteDiscount = lastMinuteAmount;
+      }
+
+      // Apply yield management adjustment
+      if (adjustments.yieldAdjustment !== 0) {
+        const yieldAmount = (effectiveRate * adjustments.yieldAdjustment) / 100;
+        finalRate += yieldAmount;
+        breakdown.yieldAdjustment = yieldAmount;
+      }
+
+      adjustmentDetails = adjustments.details;
     }
-    
-    // Apply length of stay discount
-    if (adjustments.lengthOfStayDiscount !== 0) {
-      const losAmount = (baseRate * adjustments.lengthOfStayDiscount) / 100;
-      finalRate += losAmount;
-      breakdown.lengthOfStayDiscount = losAmount;
-    }
-    
-    // Apply advance booking discount
-    if (adjustments.advanceBookingDiscount !== 0) {
-      const advanceAmount = (baseRate * adjustments.advanceBookingDiscount) / 100;
-      finalRate += advanceAmount;
-      breakdown.advanceBookingDiscount = advanceAmount;
-    }
-    
-    // Apply last minute discount
-    if (adjustments.lastMinuteDiscount !== 0) {
-      const lastMinuteAmount = (baseRate * adjustments.lastMinuteDiscount) / 100;
-      finalRate += lastMinuteAmount;
-      breakdown.lastMinuteDiscount = lastMinuteAmount;
-    }
-    
-    // Apply yield management adjustment
-    if (adjustments.yieldAdjustment !== 0) {
-      const yieldAmount = (baseRate * adjustments.yieldAdjustment) / 100;
-      finalRate += yieldAmount;
-      breakdown.yieldAdjustment = yieldAmount;
-    }
-    
+
     // Round to 2 decimal places
     finalRate = Math.round(finalRate * 100) / 100;
-    
+
     return {
       tenantId,
       hotelId,
@@ -351,11 +389,12 @@ export class RatesService {
       checkOut,
       guests,
       nights,
-      baseRate,
+      units, // New field: nights for OVERNIGHT, hours for HOURLY
+      baseRate: effectiveRate,
       calculatedRate: finalRate,
       currency: 'VND',
       breakdown,
-      adjustmentDetails: adjustments.details,
+      adjustmentDetails,
     };
   }
 
@@ -1359,6 +1398,28 @@ export class RatesService {
       this.logger.error(`Failed to fetch channel providers: ${error.message}`, error.stack);
       return [];
     }
+  }
+
+  /**
+   * Calculate number of hours for hourly bookings
+   * Expects times in HH:00 format (on the hour only)
+   * @param startTime Start time in HH:00 format
+   * @param endTime End time in HH:00 format
+   * @returns Number of hours
+   */
+  private calculateHours(startTime: string, endTime: string): number {
+    if (!startTime || !endTime) {
+      throw new Error('Start time and end time are required for hourly bookings');
+    }
+
+    const [startHour] = startTime.split(':').map(Number);
+    const [endHour] = endTime.split(':').map(Number);
+
+    if (startHour >= endHour) {
+      throw new Error('End time must be after start time');
+    }
+
+    return endHour - startHour;
   }
 
   /**

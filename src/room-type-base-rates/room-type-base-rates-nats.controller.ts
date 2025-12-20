@@ -63,6 +63,7 @@ export class RoomTypeBaseRatesNatsController {
       weekdayRate?: number;
       weekendRate?: number;
       useWeekdayWeekend?: boolean;
+      hourlyRate?: number;
       currency?: string;
       isActive?: boolean;
     },
@@ -75,6 +76,7 @@ export class RoomTypeBaseRatesNatsController {
         weekdayRate: data.weekdayRate,
         weekendRate: data.weekendRate,
         useWeekdayWeekend: data.useWeekdayWeekend,
+        hourlyRate: data.hourlyRate,
         currency: data.currency,
         isActive: data.isActive,
       });

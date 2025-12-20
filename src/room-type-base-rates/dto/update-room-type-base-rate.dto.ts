@@ -19,6 +19,11 @@ export class UpdateRoomTypeBaseRateDto {
   @IsOptional()
   useWeekdayWeekend?: boolean;
 
+  @IsNumber()
+  @IsOptional()
+  @Min(0)
+  hourlyRate?: number;
+
   @IsString()
   @IsOptional()
   currency?: string;

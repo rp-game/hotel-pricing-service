@@ -76,6 +76,15 @@ export class RoomTypeBaseRate {
   weekendRate?: number;
 
   @Column({
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    nullable: true,
+    comment: 'Hourly rate for hourly bookings (if not set, will default to baseRate / 24)',
+  })
+  hourlyRate?: number;
+
+  @Column({
     type: 'boolean',
     default: false,
     comment: 'Enable weekday/weekend pricing instead of base rate',
