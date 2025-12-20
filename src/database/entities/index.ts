@@ -13,3 +13,5 @@ export * from './channel-rate-mapping.entity';
 export * from './extra-person-charge.entity';
 export * from './los-discount.entity';
 export * from './meal-plan-rate.entity';
+export * from './hourly-pricing-rule.entity';
+export * from './hourly-peak-period.entity';

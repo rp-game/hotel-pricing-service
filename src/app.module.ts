@@ -18,6 +18,7 @@ import { ExtraPersonChargesModule } from './extra-person-charges/extra-person-ch
 import { MealPlanRatesModule } from './meal-plan-rates/meal-plan-rates.module';
 import { LosDiscountsModule } from './los-discounts/los-discounts.module';
 import { ChannelPricingModule } from './channel-pricing/channel-pricing.module';
+import { HourlyPricingModule } from './hourly-pricing/hourly-pricing.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import * as entities from './database/entities';
 import { SeedingModule } from './database/seeders/seeding.module';
@@ -56,6 +57,7 @@ import { SeedingModule } from './database/seeders/seeding.module';
     MealPlanRatesModule,
     LosDiscountsModule,
     ChannelPricingModule,
+    HourlyPricingModule,
     SeedingModule,
   ],
   controllers: [],
