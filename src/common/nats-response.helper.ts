@@ -5,29 +5,30 @@ import { NatsResponse } from '@hotel/contracts/common';
  * Uses the canonical NatsResponse interface from @hotel/contracts
  */
 export class NatsResponseHelper {
-  // Re-export NatsResponse for backwards compatibility
-  static NatsResponse = NatsResponse;
-  static success<T>(data: T): NatsResponse<T> {
-    return {
+  static success<T>(data: T, messageEn?: string, messageVi?: string): NatsResponse<T> {
+    const response: any = {
       success: true,
       data,
     };
+    if (messageEn && messageVi) {
+      response.message = { en: messageEn, vi: messageVi };
+    }
+    return response;
   }
 
-  static error(messageVi: string, messageEn: string): NatsResponse {
+  static error(messageVi: string, messageEn: string, status?: string): NatsResponse {
     return {
       success: false,
-      error: {
-        vi: messageVi,
-        en: messageEn,
-      },
+      status,
+      message: { vi: messageVi, en: messageEn },
     };
   }
 
-  static fromError(error: any): NatsResponse {
+  static fromError(error: any, status?: string): NatsResponse {
     return {
       success: false,
-      error: {
+      status,
+      message: {
         vi: `Lỗi hệ thống định giá: ${error.message || 'Lỗi không xác định'}`,
         en: `Pricing system error: ${error.message || 'Unknown error'}`,
       },

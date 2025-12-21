@@ -24,7 +24,7 @@
     "seed:status": "npm run seed -- --status"
   },
   "dependencies": {
-    "@hotel/contracts": "github:rp-game/hotel_contracts#v0.2.0",
+    "@hotel/contracts": "github:rp-game/hotel_contracts#v0.1.6",
     "@nestjs/cache-manager": "^3.0.1",
     "@nestjs/common": "^10.0.0",
     "@nestjs/config": "^3.0.0",
