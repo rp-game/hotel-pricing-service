@@ -1,13 +1,12 @@
-export interface NatsResponse<T = any> {
-  success: boolean;
-  data?: T;
-  error?: {
-    vi: string;
-    en: string;
-  };
-}
+import { NatsResponse } from '@hotel/contracts/common';
 
+/**
+ * Helper class for creating standardized NATS responses
+ * Uses the canonical NatsResponse interface from @hotel/contracts
+ */
 export class NatsResponseHelper {
+  // Re-export NatsResponse for backwards compatibility
+  static NatsResponse = NatsResponse;
   static success<T>(data: T): NatsResponse<T> {
     return {
       success: true,
@@ -35,3 +34,6 @@ export class NatsResponseHelper {
     };
   }
 }
+
+// Re-export NatsResponse for convenience
+export { NatsResponse };
