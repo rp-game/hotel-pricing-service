@@ -1,6 +1,8 @@
 import { Controller, Logger } from '@nestjs/common';
-import { MessagePattern } from '@nestjs/microservices';
+import { MessagePattern, Payload } from '@nestjs/microservices';
 import { PromotionsService } from './promotions.service';
+import { GetPromotionsRequest, GetPromotionsNatsResponse } from '@hotel/contracts/pricing';
+import { NatsResponseHelper } from '../common/nats-response.helper';
 
 @Controller()
 export class PromotionsNatsController {
@@ -9,13 +11,13 @@ export class PromotionsNatsController {
   constructor(private readonly promotionsService: PromotionsService) {}
 
   @MessagePattern('pricing.promotions.get')
-  async handleGetPromotions(data: any) {
+  async handleGetPromotions(@Payload() data: GetPromotionsRequest): Promise<GetPromotionsNatsResponse> {
     this.logger.log(`NATS handleGetPromotions: ${JSON.stringify(data)}`);
-    
+
     // Extract pagination parameters with defaults
     const page = data.page || 1;
     const limit = data.limit || 10;
-    
+
     try {
       // Call the service method with pagination
       const result = await this.promotionsService.getPromotionsPaginated({
@@ -29,19 +31,15 @@ export class PromotionsNatsController {
         page,
         limit
       });
-      
+
       this.logger.log(`NATS handleGetPromotions result: ${JSON.stringify(result)}`);
-      return {
-        success: true,
-        data: result
-      };
+      return NatsResponseHelper.success({ data: result as any });
     } catch (error) {
       this.logger.error(`NATS handleGetPromotions error: ${error.message}`, error.stack);
-      return {
-        success: false,
-        error: error.message,
-        data: null
-      };
+      return NatsResponseHelper.error(
+        `Unable to get promotions: ${error.message}`,
+        `Failed to get promotions: ${error.message}`
+      );
     }
   }
 }

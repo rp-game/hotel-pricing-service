@@ -5,6 +5,28 @@ import { CreateHourlyPricingRuleDto } from './dto/create-hourly-pricing-rule.dto
 import { UpdateHourlyPricingRuleDto } from './dto/update-hourly-pricing-rule.dto';
 import { CreatePeakPeriodDto } from './dto/create-peak-period.dto';
 import { UpdatePeakPeriodDto } from './dto/update-peak-period.dto';
+import {
+  CreateHourlyPricingRuleRequest,
+  CreateHourlyPricingRuleNatsResponse,
+  UpdateHourlyPricingRuleRequest,
+  UpdateHourlyPricingRuleNatsResponse,
+  FindOneHourlyPricingRuleRequest,
+  FindOneHourlyPricingRuleNatsResponse,
+  FindAllHourlyPricingRulesRequest,
+  FindAllHourlyPricingRulesNatsResponse,
+  DeleteHourlyPricingRuleRequest,
+  DeleteHourlyPricingRuleNatsResponse,
+  CreatePeakPeriodRequest,
+  CreatePeakPeriodNatsResponse,
+  UpdatePeakPeriodRequest,
+  UpdatePeakPeriodNatsResponse,
+  DeletePeakPeriodRequest,
+  DeletePeakPeriodNatsResponse,
+  CalculateHourlyRateRequest,
+  CalculateHourlyRateNatsResponse,
+} from '@hotel/contracts/pricing';
+import { NatsResponseHelper } from '../common/nats-response.helper';
+import { convertDatesToISO, convertArrayDatesToISO } from '../common/contract-type-converters';
 
 @Controller()
 export class HourlyPricingNatsController {
@@ -17,23 +39,18 @@ export class HourlyPricingNatsController {
    */
   @MessagePattern('pricing.hourly-rules.create')
   async createRule(
-    @Payload()
-    data: {
-      tenantId: string;
-      hotelId: string;
-      dto: CreateHourlyPricingRuleDto;
-    },
-  ) {
+    @Payload() data: CreateHourlyPricingRuleRequest,
+  ): Promise<CreateHourlyPricingRuleNatsResponse> {
     try {
       const rule = await this.hourlyPricingService.create(
         data.tenantId,
         data.hotelId,
         data.dto,
       );
-      return { success: true, data: rule };
+      return NatsResponseHelper.success({ data: convertDatesToISO(rule) });
     } catch (error) {
       this.logger.error(`Error creating hourly pricing rule: ${error.message}`);
-      return { success: false, message: error.message };
+      return NatsResponseHelper.fromError(error);
     }
   }
 
@@ -42,18 +59,14 @@ export class HourlyPricingNatsController {
    */
   @MessagePattern('pricing.hourly-rules.update')
   async updateRule(
-    @Payload()
-    data: {
-      id: string;
-      dto: UpdateHourlyPricingRuleDto;
-    },
-  ) {
+    @Payload() data: UpdateHourlyPricingRuleRequest,
+  ): Promise<UpdateHourlyPricingRuleNatsResponse> {
     try {
       const rule = await this.hourlyPricingService.update(data.id, data.dto);
-      return { success: true, data: rule };
+      return NatsResponseHelper.success({ data: convertDatesToISO(rule) });
     } catch (error) {
       this.logger.error(`Error updating hourly pricing rule: ${error.message}`);
-      return { success: false, message: error.message };
+      return NatsResponseHelper.fromError(error);
     }
   }
 
@@ -62,23 +75,18 @@ export class HourlyPricingNatsController {
    */
   @MessagePattern('pricing.hourly-rules.findOne')
   async findOne(
-    @Payload()
-    data: {
-      tenantId: string;
-      hotelId: string;
-      roomTypeId: string;
-    },
-  ) {
+    @Payload() data: FindOneHourlyPricingRuleRequest,
+  ): Promise<FindOneHourlyPricingRuleNatsResponse> {
     try {
       const rule = await this.hourlyPricingService.findOne(
         data.tenantId,
         data.hotelId,
         data.roomTypeId,
       );
-      return { success: true, data: rule };
+      return NatsResponseHelper.success({ data: convertDatesToISO(rule) });
     } catch (error) {
       this.logger.error(`Error finding hourly pricing rule: ${error.message}`);
-      return { success: false, message: error.message };
+      return NatsResponseHelper.fromError(error);
     }
   }
 
@@ -87,18 +95,14 @@ export class HourlyPricingNatsController {
    */
   @MessagePattern('pricing.hourly-rules.findAll')
   async findAll(
-    @Payload()
-    data: {
-      tenantId: string;
-      hotelId: string;
-    },
-  ) {
+    @Payload() data: FindAllHourlyPricingRulesRequest,
+  ): Promise<FindAllHourlyPricingRulesNatsResponse> {
     try {
       const rules = await this.hourlyPricingService.findAll(data.tenantId, data.hotelId);
-      return { success: true, data: rules };
+      return NatsResponseHelper.success({ data: convertArrayDatesToISO(rules) });
     } catch (error) {
       this.logger.error(`Error finding hourly pricing rules: ${error.message}`);
-      return { success: false, message: error.message };
+      return NatsResponseHelper.fromError(error);
     }
   }
 
@@ -107,17 +111,14 @@ export class HourlyPricingNatsController {
    */
   @MessagePattern('pricing.hourly-rules.delete')
   async deleteRule(
-    @Payload()
-    data: {
-      id: string;
-    },
-  ) {
+    @Payload() data: DeleteHourlyPricingRuleRequest,
+  ): Promise<DeleteHourlyPricingRuleNatsResponse> {
     try {
       await this.hourlyPricingService.delete(data.id);
-      return { success: true, message: 'Rule deleted successfully' };
+      return NatsResponseHelper.success({ message: 'Rule deleted successfully' });
     } catch (error) {
       this.logger.error(`Error deleting hourly pricing rule: ${error.message}`);
-      return { success: false, message: error.message };
+      return NatsResponseHelper.fromError(error);
     }
   }
 
@@ -126,14 +127,8 @@ export class HourlyPricingNatsController {
    */
   @MessagePattern('pricing.hourly-peak-periods.create')
   async createPeakPeriod(
-    @Payload()
-    data: {
-      tenantId: string;
-      hotelId: string;
-      ruleId: string;
-      dto: CreatePeakPeriodDto;
-    },
-  ) {
+    @Payload() data: CreatePeakPeriodRequest,
+  ): Promise<CreatePeakPeriodNatsResponse> {
     try {
       const period = await this.hourlyPricingService.addPeakPeriod(
         data.ruleId,
@@ -141,10 +136,10 @@ export class HourlyPricingNatsController {
         data.hotelId,
         data.dto,
       );
-      return { success: true, data: period };
+      return NatsResponseHelper.success({ data: convertDatesToISO(period) });
     } catch (error) {
       this.logger.error(`Error creating peak period: ${error.message}`);
-      return { success: false, message: error.message };
+      return NatsResponseHelper.fromError(error);
     }
   }
 
@@ -153,21 +148,17 @@ export class HourlyPricingNatsController {
    */
   @MessagePattern('pricing.hourly-peak-periods.update')
   async updatePeakPeriod(
-    @Payload()
-    data: {
-      periodId: string;
-      dto: UpdatePeakPeriodDto;
-    },
-  ) {
+    @Payload() data: UpdatePeakPeriodRequest,
+  ): Promise<UpdatePeakPeriodNatsResponse> {
     try {
       const period = await this.hourlyPricingService.updatePeakPeriod(
         data.periodId,
         data.dto,
       );
-      return { success: true, data: period };
+      return NatsResponseHelper.success({ data: convertDatesToISO(period) });
     } catch (error) {
       this.logger.error(`Error updating peak period: ${error.message}`);
-      return { success: false, message: error.message };
+      return NatsResponseHelper.fromError(error);
     }
   }
 
@@ -176,17 +167,14 @@ export class HourlyPricingNatsController {
    */
   @MessagePattern('pricing.hourly-peak-periods.delete')
   async deletePeakPeriod(
-    @Payload()
-    data: {
-      periodId: string;
-    },
-  ) {
+    @Payload() data: DeletePeakPeriodRequest,
+  ): Promise<DeletePeakPeriodNatsResponse> {
     try {
       await this.hourlyPricingService.deletePeakPeriod(data.periodId);
-      return { success: true, message: 'Peak period deleted successfully' };
+      return NatsResponseHelper.success({ message: 'Peak period deleted successfully' });
     } catch (error) {
       this.logger.error(`Error deleting peak period: ${error.message}`);
-      return { success: false, message: error.message };
+      return NatsResponseHelper.fromError(error);
     }
   }
 
@@ -195,19 +183,8 @@ export class HourlyPricingNatsController {
    */
   @MessagePattern('pricing.hourly-rate.calculate')
   async calculateHourlyRate(
-    @Payload()
-    data: {
-      tenantId: string;
-      hotelId: string;
-      roomTypeId: string;
-      checkIn: string;
-      startTime: string;
-      endTime: string;
-      occupancyAdjustment?: number;
-      seasonalAdjustment?: number;
-      promotionDiscount?: number;
-    },
-  ) {
+    @Payload() data: CalculateHourlyRateRequest,
+  ): Promise<CalculateHourlyRateNatsResponse> {
     try {
       const calculation = await this.hourlyPricingService.calculateHourlyRate({
         tenantId: data.tenantId,
@@ -220,10 +197,10 @@ export class HourlyPricingNatsController {
         seasonalAdjustment: data.seasonalAdjustment || 0,
         promotionDiscount: data.promotionDiscount || 0,
       });
-      return { success: true, data: calculation };
+      return NatsResponseHelper.success(calculation as any);
     } catch (error) {
       this.logger.error(`Error calculating hourly rate: ${error.message}`);
-      return { success: false, message: error.message };
+      return NatsResponseHelper.fromError(error);
     }
   }
 }

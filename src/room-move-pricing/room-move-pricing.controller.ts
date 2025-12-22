@@ -2,11 +2,18 @@ import { Controller, Logger } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { RoomMovePricingService } from './room-move-pricing.service';
 import { NatsResponse, NatsResponseHelper } from '../common/nats-response.helper';
-import { 
-  CalculateMovePricingRequest, 
-  QuickPricingEstimateRequest, 
-  MovePricingResult 
-} from './interfaces/room-move-pricing.interface';
+import {
+  CalculateMovePricingRequest,
+  CalculateMovePricingNatsResponse,
+  QuickPricingEstimateRequest,
+  QuickPricingEstimateNatsResponse,
+  ValidateMovePricingRequest,
+  ValidateMovePricingNatsResponse,
+  CalculateCompensationRequest,
+  CalculateCompensationNatsResponse,
+  GetMovePricingHistoryRequest,
+  GetMovePricingHistoryNatsResponse
+} from '@hotel/contracts/pricing';
 
 @Controller()
 export class RoomMovePricingController {
@@ -20,7 +27,7 @@ export class RoomMovePricingController {
    * Calculate detailed pricing for room move
    */
   @MessagePattern('room-move.pricing.calculate')
-  async calculateMovePricing(@Payload() payload: CalculateMovePricingRequest): Promise<NatsResponse<MovePricingResult>> {
+  async calculateMovePricing(@Payload() payload: CalculateMovePricingRequest): Promise<CalculateMovePricingNatsResponse> {
     this.logger.log(`NATS calculateMovePricing: Booking ${payload.bookingId}, From ${payload.currentRoomTypeId} to ${payload.targetRoomTypeId}`);
 
     try {
@@ -46,7 +53,7 @@ export class RoomMovePricingController {
    * Get quick pricing estimate for room move
    */
   @MessagePattern('room-move.pricing.quick-estimate')
-  async getQuickPricingEstimate(@Payload() payload: QuickPricingEstimateRequest): Promise<NatsResponse<any>> {
+  async getQuickPricingEstimate(@Payload() payload: QuickPricingEstimateRequest): Promise<QuickPricingEstimateNatsResponse> {
     this.logger.log(`NATS getQuickPricingEstimate: From ${payload.currentRoomTypeId} to ${payload.targetRoomTypeId}`);
 
     try {
@@ -58,7 +65,16 @@ export class RoomMovePricingController {
       }
 
       const result = await this.roomMovePricingService.getQuickPricingEstimate(payload);
-      return NatsResponseHelper.success(result);
+      // Transform to match QuickPricingEstimate contract
+      const response = {
+        currentRoomRate: result.currentRoomRate,
+        targetRoomRate: result.targetRoomRate,
+        priceDifference: result.perNightDifference,
+        isUpgrade: result.isUpgrade,
+        estimatedAdditionalCharge: result.isUpgrade ? result.totalDifference : 0,
+        estimatedRefund: result.isDowngrade ? Math.abs(result.totalDifference) : 0,
+      };
+      return NatsResponseHelper.success(response);
     } catch (error) {
       this.logger.error(`NATS Failed to get quick pricing estimate: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -72,7 +88,7 @@ export class RoomMovePricingController {
    * Validate pricing for room move approval
    */
   @MessagePattern('room-move.pricing.validate')
-  async validateMovePricing(@Payload() payload: { moveRequestId: string; tenantId: string; hotelId: string; expectedAmount: number }): Promise<NatsResponse<{ isValid: boolean; reason?: string }>> {
+  async validateMovePricing(@Payload() payload: ValidateMovePricingRequest): Promise<ValidateMovePricingNatsResponse> {
     this.logger.log(`NATS validateMovePricing: Move ${payload.moveRequestId}, Expected ${payload.expectedAmount}`);
 
     try {
@@ -98,7 +114,7 @@ export class RoomMovePricingController {
    * Calculate compensation amounts for upgrades/downgrades
    */
   @MessagePattern('room-move.pricing.compensation')
-  async calculateCompensation(@Payload() payload: { moveRequestId: string; tenantId: string; hotelId: string; moveType: 'upgrade' | 'downgrade'; compensationType?: 'refund' | 'credit' | 'none' }): Promise<NatsResponse<any>> {
+  async calculateCompensation(@Payload() payload: CalculateCompensationRequest): Promise<CalculateCompensationNatsResponse> {
     this.logger.log(`NATS calculateCompensation: Move ${payload.moveRequestId}, Type ${payload.moveType}`);
 
     try {
@@ -110,7 +126,22 @@ export class RoomMovePricingController {
       }
 
       const result = await this.roomMovePricingService.calculateCompensation(payload);
-      return NatsResponseHelper.success(result);
+      // Transform to match CompensationCalculation contract
+      const response = {
+        moveType: payload.moveType,
+        compensationType: payload.compensationType || 'none',
+        amount: result.compensationAmount,
+        currency: 'VND',
+        breakdown: {
+          baseAmount: result.compensationAmount,
+          adjustments: [],
+        },
+        recommendations: {
+          suggestedCompensationType: payload.compensationType || 'none',
+          reasoning: result.compensationDescription,
+        },
+      };
+      return NatsResponseHelper.success(response);
     } catch (error) {
       this.logger.error(`NATS Failed to calculate compensation: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -124,7 +155,7 @@ export class RoomMovePricingController {
    * Get pricing history for room moves
    */
   @MessagePattern('room-move.pricing.history')
-  async getMovePricingHistory(@Payload() payload: { tenantId: string; hotelId: string; bookingId?: string; dateFrom?: string; dateTo?: string; page?: number; limit?: number }): Promise<NatsResponse<any>> {
+  async getMovePricingHistory(@Payload() payload: GetMovePricingHistoryRequest): Promise<GetMovePricingHistoryNatsResponse> {
     this.logger.log(`NATS getMovePricingHistory: Tenant ${payload.tenantId}, Hotel ${payload.hotelId}`);
 
     try {
@@ -136,7 +167,26 @@ export class RoomMovePricingController {
       }
 
       const result = await this.roomMovePricingService.getMovePricingHistory(payload);
-      return NatsResponseHelper.success(result);
+      // Transform to match GetMovePricingHistoryResponse contract
+      const response = {
+        data: (result.history || []).map((entry: any) => ({
+          id: entry.id,
+          moveRequestId: entry.metadata?.moveRequestId || '',
+          bookingId: entry.metadata?.bookingId || '',
+          tenantId: entry.tenantId,
+          hotelId: entry.hotelId,
+          currentRoomTypeId: entry.metadata?.currentRoomTypeId || '',
+          targetRoomTypeId: entry.roomTypeId,
+          priceDifference: entry.priceDifference,
+          moveType: entry.metadata?.moveType || 'lateral',
+          createdAt: entry.createdAt,
+          appliedAt: entry.metadata?.appliedAt,
+        })),
+        total: result.total,
+        page: payload.page || 1,
+        limit: payload.limit || 50,
+      };
+      return NatsResponseHelper.success(response);
     } catch (error) {
       this.logger.error(`NATS Failed to get pricing history: ${error.message}`, error.stack);
       return NatsResponseHelper.error(

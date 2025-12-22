@@ -1,9 +1,31 @@
 import { Controller, Logger } from '@nestjs/common';
-import { MessagePattern } from '@nestjs/microservices';
+import { MessagePattern, Payload } from '@nestjs/microservices';
 import { RatePlanService } from './rate-plan.service';
 import { CreateRatePlanDto } from './dto/create-rate-plan.dto';
 import { UpdateRatePlanDto } from './dto/update-rate-plan.dto';
 import { CreateChannelMappingDto } from './dto/create-channel-mapping.dto';
+import {
+  CreateRatePlanRequest,
+  CreateRatePlanNatsResponse,
+  UpdateRatePlanRequest,
+  UpdateRatePlanNatsResponse,
+  GetRatePlanRequest,
+  GetRatePlanNatsResponse,
+  ListRatePlansRequest,
+  ListRatePlansNatsResponse,
+  CalculateRatePlanPriceRequest,
+  CalculateRatePlanPriceNatsResponse,
+  GetChannelMappingsRequest,
+  GetChannelMappingsNatsResponse,
+  AddChannelMappingRequest,
+  AddChannelMappingNatsResponse,
+  RemoveChannelMappingRequest,
+  RemoveChannelMappingNatsResponse,
+  FindRatePlansByChannelRequest,
+  FindRatePlansByChannelNatsResponse,
+  DeleteRatePlanRequest,
+  DeleteRatePlanNatsResponse
+} from '@hotel/contracts/pricing';
 
 @Controller()
 export class RatePlansNatsController {
@@ -12,156 +34,199 @@ export class RatePlansNatsController {
   constructor(private readonly ratePlanService: RatePlanService) {}
 
   @MessagePattern('pricing.rate-plan.create')
-  async handleCreate(data: CreateRatePlanDto) {
+  async handleCreate(@Payload() data: CreateRatePlanRequest): Promise<CreateRatePlanNatsResponse> {
     try {
       this.logger.log(`NATS: Creating rate plan: ${data.name}`);
-      const ratePlan = await this.ratePlanService.create(data);
+      const ratePlan = await this.ratePlanService.create(data as any);
       return {
         success: true,
-        data: ratePlan,
+        data: {
+          id: ratePlan.id,
+          ratePlan: ratePlan as any,
+        },
       };
     } catch (error) {
       this.logger.error(`NATS: Error creating rate plan: ${error.message}`, error.stack);
       return {
         success: false,
-        error: error.message,
+        message: {
+          en: `Failed to create rate plan: ${error.message}`,
+          vi: `Không thể tạo kế hoạch giá: ${error.message}`
+        },
       };
     }
   }
 
   @MessagePattern('pricing.rate-plan.update')
-  async handleUpdate(data: { id: string; dto: UpdateRatePlanDto }) {
+  async handleUpdate(@Payload() data: UpdateRatePlanRequest): Promise<UpdateRatePlanNatsResponse> {
     try {
       this.logger.log(`NATS: Updating rate plan: ${data.id}`);
       const ratePlan = await this.ratePlanService.update(data.id, data.dto);
       return {
         success: true,
-        data: ratePlan,
+        data: {
+          data: ratePlan as any,
+        },
       };
     } catch (error) {
       this.logger.error(`NATS: Error updating rate plan: ${error.message}`, error.stack);
       return {
         success: false,
-        error: error.message,
+        message: {
+          en: `Failed to update rate plan: ${error.message}`,
+          vi: `Không thể cập nhật kế hoạch giá: ${error.message}`
+        },
       };
     }
   }
 
   @MessagePattern('pricing.rate-plan.get')
-  async handleGet(data: { id: string }) {
+  async handleGet(@Payload() data: GetRatePlanRequest): Promise<GetRatePlanNatsResponse> {
     try {
       this.logger.log(`NATS: Getting rate plan: ${data.id}`);
       const ratePlan = await this.ratePlanService.getRatePlanWithParent(data.id);
       return {
         success: true,
-        data: ratePlan,
+        data: {
+          data: ratePlan as any,
+        },
       };
     } catch (error) {
       this.logger.error(`NATS: Error getting rate plan: ${error.message}`, error.stack);
       return {
         success: false,
-        error: error.message,
+        message: {
+          en: `Failed to get rate plan: ${error.message}`,
+          vi: `Không thể lấy kế hoạch giá: ${error.message}`
+        },
       };
     }
   }
 
   @MessagePattern('pricing.rate-plan.list')
-  async handleList(data: { tenantId: string; hotelId: string }) {
+  async handleList(@Payload() data: ListRatePlansRequest): Promise<ListRatePlansNatsResponse> {
     try {
       this.logger.log(`NATS: Listing rate plans for hotel: ${data.hotelId}`);
       const ratePlans = await this.ratePlanService.findByHotel(data.tenantId, data.hotelId);
       return {
         success: true,
-        data: ratePlans,
+        data: {
+          data: ratePlans as any,
+        },
       };
     } catch (error) {
       this.logger.error(`NATS: Error listing rate plans: ${error.message}`, error.stack);
       return {
         success: false,
-        error: error.message,
+        message: {
+          en: `Failed to list rate plans: ${error.message}`,
+          vi: `Không thể liệt kê kế hoạch giá: ${error.message}`
+        },
       };
     }
   }
 
   @MessagePattern('pricing.rate-plan.calculate-price')
-  async handleCalculatePrice(data: { ratePlanId: string; basePrice: number }) {
+  async handleCalculatePrice(@Payload() data: CalculateRatePlanPriceRequest): Promise<CalculateRatePlanPriceNatsResponse> {
     try {
       this.logger.log(`NATS: Calculating price for rate plan: ${data.ratePlanId}`);
       const price = await this.ratePlanService.calculateFinalPrice(data.ratePlanId, data.basePrice);
       return {
         success: true,
-        data: price,
+        data: {
+          data: {
+            finalPrice: price,
+            basePrice: data.basePrice,
+            adjustments: [],
+          },
+        },
       };
     } catch (error) {
       this.logger.error(`NATS: Error calculating price: ${error.message}`, error.stack);
       return {
         success: false,
-        error: error.message,
+        message: {
+          en: `Failed to calculate price: ${error.message}`,
+          vi: `Không thể tính giá: ${error.message}`
+        },
       };
     }
   }
 
   @MessagePattern('pricing.rate-plan.get-channel-mappings')
-  async handleGetChannelMappings(data: { ratePlanId: string }) {
+  async handleGetChannelMappings(@Payload() data: GetChannelMappingsRequest): Promise<GetChannelMappingsNatsResponse> {
     try {
       this.logger.log(`NATS: Getting channel mappings for rate plan: ${data.ratePlanId}`);
       const mappings = await this.ratePlanService.getChannelMappings(data.ratePlanId);
       return {
         success: true,
-        data: mappings,
+        data: {
+          data: mappings as any,
+        },
       };
     } catch (error) {
       this.logger.error(`NATS: Error getting channel mappings: ${error.message}`, error.stack);
       return {
         success: false,
-        error: error.message,
+        message: {
+          en: `Failed to get channel mappings: ${error.message}`,
+          vi: `Không thể lấy ánh xạ kênh: ${error.message}`
+        },
       };
     }
   }
 
   @MessagePattern('pricing.rate-plan.add-channel-mapping')
-  async handleAddChannelMapping(data: { ratePlanId: string; dto: CreateChannelMappingDto }) {
+  async handleAddChannelMapping(@Payload() data: AddChannelMappingRequest): Promise<AddChannelMappingNatsResponse> {
     try {
       this.logger.log(`NATS: Adding channel mapping to rate plan: ${data.ratePlanId}`);
-      const mapping = await this.ratePlanService.addChannelMapping(data.ratePlanId, data.dto);
+      const mapping = await this.ratePlanService.addChannelMapping(data.ratePlanId, {
+        ...data.dto,
+        channelName: data.dto.channelRatePlanName, // Use channelRatePlanName as channelName
+      });
       return {
         success: true,
-        data: mapping,
+        data: {
+          data: mapping as any,
+        },
       };
     } catch (error) {
       this.logger.error(`NATS: Error adding channel mapping: ${error.message}`, error.stack);
       return {
         success: false,
-        error: error.message,
+        message: {
+          en: `Failed to add channel mapping: ${error.message}`,
+          vi: `Không thể thêm ánh xạ kênh: ${error.message}`
+        },
       };
     }
   }
 
   @MessagePattern('pricing.rate-plan.remove-channel-mapping')
-  async handleRemoveChannelMapping(data: { mappingId: string }) {
+  async handleRemoveChannelMapping(@Payload() data: RemoveChannelMappingRequest): Promise<RemoveChannelMappingNatsResponse> {
     try {
       this.logger.log(`NATS: Removing channel mapping: ${data.mappingId}`);
       await this.ratePlanService.removeChannelMapping(data.mappingId);
       return {
         success: true,
-        data: { message: 'Channel mapping removed successfully' },
+        data: {
+          message: 'Channel mapping removed successfully'
+        },
       };
     } catch (error) {
       this.logger.error(`NATS: Error removing channel mapping: ${error.message}`, error.stack);
       return {
         success: false,
-        error: error.message,
+        message: {
+          en: `Failed to remove channel mapping: ${error.message}`,
+          vi: `Không thể xóa ánh xạ kênh: ${error.message}`
+        },
       };
     }
   }
 
   @MessagePattern('pricing.rate-plan.find-by-channel')
-  async handleFindByChannel(data: {
-    tenantId: string;
-    hotelId: string;
-    channelProvider: string;
-    channelName: string;
-  }) {
+  async handleFindByChannel(@Payload() data: FindRatePlansByChannelRequest): Promise<FindRatePlansByChannelNatsResponse> {
     try {
       this.logger.log(`NATS: Finding rate plans by channel: ${data.channelProvider}/${data.channelName}`);
       const ratePlans = await this.ratePlanService.findRatePlansByChannel(
@@ -172,31 +237,41 @@ export class RatePlansNatsController {
       );
       return {
         success: true,
-        data: ratePlans,
+        data: {
+          data: ratePlans as any,
+        },
       };
     } catch (error) {
       this.logger.error(`NATS: Error finding rate plans by channel: ${error.message}`, error.stack);
       return {
         success: false,
-        error: error.message,
+        message: {
+          en: `Failed to find rate plans by channel: ${error.message}`,
+          vi: `Không thể tìm kế hoạch giá theo kênh: ${error.message}`
+        },
       };
     }
   }
 
   @MessagePattern('pricing.rate-plan.delete')
-  async handleDelete(data: { id: string }) {
+  async handleDelete(@Payload() data: DeleteRatePlanRequest): Promise<DeleteRatePlanNatsResponse> {
     try {
       this.logger.log(`NATS: Deleting rate plan: ${data.id}`);
       await this.ratePlanService.delete(data.id);
       return {
         success: true,
-        data: { message: 'Rate plan deleted successfully' },
+        data: {
+          message: 'Rate plan deleted successfully'
+        },
       };
     } catch (error) {
       this.logger.error(`NATS: Error deleting rate plan: ${error.message}`, error.stack);
       return {
         success: false,
-        error: error.message,
+        message: {
+          en: `Failed to delete rate plan: ${error.message}`,
+          vi: `Không thể xóa kế hoạch giá: ${error.message}`
+        },
       };
     }
   }

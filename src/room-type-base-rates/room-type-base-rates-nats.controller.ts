@@ -1,6 +1,20 @@
 import { Controller, Logger } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { RoomTypeBaseRatesService } from './room-type-base-rates.service';
+import {
+  FindAllRoomTypeBaseRatesRequest,
+  FindAllRoomTypeBaseRatesNatsResponse,
+  FindOneRoomTypeBaseRateRequest,
+  FindOneRoomTypeBaseRateNatsResponse,
+  UpsertRoomTypeBaseRateRequest,
+  UpsertRoomTypeBaseRateNatsResponse,
+  RemoveRoomTypeBaseRateRequest,
+  RemoveRoomTypeBaseRateNatsResponse,
+  BulkUpsertRoomTypeBaseRatesRequest,
+  BulkUpsertRoomTypeBaseRatesNatsResponse,
+} from '@hotel/contracts/pricing';
+import { NatsResponseHelper } from '../common/nats-response.helper';
+import { convertDatesToISO, convertArrayDatesToISO } from '../common/contract-type-converters';
 
 /**
  * NATS Controller for RoomTypeBaseRates
@@ -13,61 +27,37 @@ export class RoomTypeBaseRatesNatsController {
   constructor(private readonly service: RoomTypeBaseRatesService) {}
 
   @MessagePattern('pricing.room-type-base-rates.findAll')
-  async findAll(@Payload() data: { tenantId: string; hotelId: string }) {
+  async findAll(@Payload() data: FindAllRoomTypeBaseRatesRequest): Promise<FindAllRoomTypeBaseRatesNatsResponse> {
     try {
       this.logger.log(`NATS: Finding all room type base rates for hotel ${data.hotelId}`);
 
       const rates = await this.service.findAll(data.tenantId, data.hotelId);
 
-      return {
-        success: true,
-        data: rates,
-      };
+      return NatsResponseHelper.success({ data: convertArrayDatesToISO(rates) });
     } catch (error) {
       this.logger.error(`NATS: Error finding room type base rates: ${error.message}`);
-      return {
-        success: false,
-        message: error.message,
-      };
+      return NatsResponseHelper.fromError(error);
     }
   }
 
   @MessagePattern('pricing.room-type-base-rates.findOne')
-  async findOne(@Payload() data: { tenantId: string; hotelId: string; roomTypeId: string }) {
+  async findOne(@Payload() data: FindOneRoomTypeBaseRateRequest): Promise<FindOneRoomTypeBaseRateNatsResponse> {
     try {
       this.logger.log(`NATS: Finding base rate for room type ${data.roomTypeId}`);
 
       const rate = await this.service.findOne(data.tenantId, data.hotelId, data.roomTypeId);
 
-      return {
-        success: true,
-        data: rate,
-      };
+      return NatsResponseHelper.success({ data: convertDatesToISO(rate) });
     } catch (error) {
       this.logger.error(`NATS: Error finding base rate: ${error.message}`);
-      return {
-        success: false,
-        message: error.message,
-      };
+      return NatsResponseHelper.fromError(error);
     }
   }
 
   @MessagePattern('pricing.room-type-base-rates.upsert')
   async upsert(
-    @Payload()
-    data: {
-      tenantId: string;
-      hotelId: string;
-      roomTypeId: string;
-      baseRate: number;
-      weekdayRate?: number;
-      weekendRate?: number;
-      useWeekdayWeekend?: boolean;
-      hourlyRate?: number;
-      currency?: string;
-      isActive?: boolean;
-    },
-  ) {
+    @Payload() data: UpsertRoomTypeBaseRateRequest,
+  ): Promise<UpsertRoomTypeBaseRateNatsResponse> {
     try {
       this.logger.log(`NATS: Upserting base rate for room type ${data.roomTypeId}`);
 
@@ -81,65 +71,48 @@ export class RoomTypeBaseRatesNatsController {
         isActive: data.isActive,
       });
 
-      return {
-        success: true,
-        data: rate,
+      return NatsResponseHelper.success({
+        data: convertDatesToISO(rate),
         message: 'Base rate upserted successfully',
-      };
+      });
     } catch (error) {
       this.logger.error(`NATS: Error upserting base rate: ${error.message}`);
-      return {
-        success: false,
-        message: error.message,
-      };
+      return NatsResponseHelper.fromError(error);
     }
   }
 
   @MessagePattern('pricing.room-type-base-rates.remove')
-  async remove(@Payload() data: { tenantId: string; hotelId: string; roomTypeId: string }) {
+  async remove(@Payload() data: RemoveRoomTypeBaseRateRequest): Promise<RemoveRoomTypeBaseRateNatsResponse> {
     try {
       this.logger.log(`NATS: Removing base rate for room type ${data.roomTypeId}`);
 
       await this.service.remove(data.tenantId, data.hotelId, data.roomTypeId);
 
-      return {
-        success: true,
+      return NatsResponseHelper.success({
         message: 'Base rate removed successfully',
-      };
+      });
     } catch (error) {
       this.logger.error(`NATS: Error removing base rate: ${error.message}`);
-      return {
-        success: false,
-        message: error.message,
-      };
+      return NatsResponseHelper.fromError(error);
     }
   }
 
   @MessagePattern('pricing.room-type-base-rates.bulkUpsert')
   async bulkUpsert(
-    @Payload()
-    data: {
-      tenantId: string;
-      hotelId: string;
-      rates: Array<{ roomTypeId: string; baseRate: number; currency?: string }>;
-    },
-  ) {
+    @Payload() data: BulkUpsertRoomTypeBaseRatesRequest,
+  ): Promise<BulkUpsertRoomTypeBaseRatesNatsResponse> {
     try {
       this.logger.log(`NATS: Bulk upserting ${data.rates.length} base rates`);
 
       const rates = await this.service.bulkUpsert(data.tenantId, data.hotelId, data.rates);
 
-      return {
-        success: true,
-        data: rates,
+      return NatsResponseHelper.success({
+        data: convertArrayDatesToISO(rates),
         message: `${rates.length} base rates upserted successfully`,
-      };
+      });
     } catch (error) {
       this.logger.error(`NATS: Error bulk upserting base rates: ${error.message}`);
-      return {
-        success: false,
-        message: error.message,
-      };
+      return NatsResponseHelper.fromError(error);
     }
   }
 }

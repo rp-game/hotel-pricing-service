@@ -7,22 +7,36 @@ import { CalculateRateDto } from './dto/calculate-rate.dto';
 import { UpdateRateDto } from './dto/update-rate.dto';
 import { SyncRatesDto } from './dto/sync-rates.dto';
 import { CreateRateDto, RateStatus } from './dto/create-rate.dto';
-import { 
-  GetRatesRequestDto, 
-  CalculateRateRequestDto, 
-  UpdateRateRequestDto, 
-  SyncRatesRequestDto, 
-  GetRateByIdRequestDto, 
-  CreateRateRequestDto, 
-  UpdateRateByIdRequestDto, 
-  DeleteRateRequestDto, 
-  RateResponseDto, 
-  RateCalculationResponseDto, 
-  RatesListResponseDto, 
-  SyncRatesResponseDto,
-  BaseRateResponseDto,
-  CreateRateResponseDto
-} from '../dto/pricing-nats.dto';
+import {
+  GetRatesRequest,
+  GetRatesNatsResponse,
+  CalculateRateRequest,
+  CalculateRateNatsResponse,
+  UpdateRateRequest,
+  UpdateRateNatsResponse,
+  SyncRatesRequest,
+  SyncRatesNatsResponse,
+  GetRateByIdRequest,
+  GetRateByIdNatsResponse,
+  CreateRateRequest,
+  CreateRateNatsResponse,
+  UpdateRateByIdRequest,
+  UpdateRateByIdNatsResponse,
+  DeleteRateRequest,
+  DeleteRateNatsResponse,
+  GetRatesByRoomTypeRequest,
+  GetRatesByRoomTypeNatsResponse,
+  BulkCreateRatesRequest,
+  BulkCreateRatesNatsResponse,
+  BulkUpdateRatesRequest,
+  BulkUpdateRatesNatsResponse,
+  CalculateDynamicRateRequest,
+  CalculateDynamicRateNatsResponse,
+  RateUpdateRequest,
+  RateUpdateNatsResponse,
+  RestrictionsUpdateRequest,
+  RestrictionsUpdateNatsResponse
+} from '@hotel/contracts/pricing';
 
 @Controller()
 export class RatesNatsController {
@@ -31,7 +45,7 @@ export class RatesNatsController {
   constructor(private readonly ratesService: RatesService) {}
 
   @MessagePattern('pricing.rates.get')
-  async getRates(@Payload() payload: GetRatesRequestDto): Promise<NatsResponse<RatesListResponseDto>> {
+  async getRates(@Payload() payload: GetRatesRequest): Promise<GetRatesNatsResponse> {
     this.logger.log(`NATS getRates: Tenant ${payload.tenantId}, Hotel ${payload.hotelId}`);
     try {
       if (!payload.tenantId || !payload.hotelId) {
@@ -54,7 +68,7 @@ export class RatesNatsController {
       };
       
       const result = await this.ratesService.getRates(serviceDto);
-      return NatsResponseHelper.success(result);
+      return NatsResponseHelper.success({ data: result as any });
     } catch (error) {
       this.logger.error(`NATS Failed to get rates: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -65,7 +79,7 @@ export class RatesNatsController {
   }
 
   @MessagePattern('pricing.rates.calculate')
-  async calculateRate(@Payload() payload: CalculateRateRequestDto): Promise<NatsResponse<RateCalculationResponseDto>> {
+  async calculateRate(@Payload() payload: CalculateRateRequest): Promise<CalculateRateNatsResponse> {
     this.logger.log(`NATS calculateRate: Room ${payload.roomTypeId}, CheckIn ${payload.checkIn}`);
     try {
       if (!payload.tenantId || !payload.hotelId || !payload.roomTypeId || !payload.checkIn || !payload.checkOut) {
@@ -86,13 +100,13 @@ export class RatesNatsController {
         promoCode: payload.promoCode,
         corporateId: payload.corporateId,
         loyaltyId: payload.loyaltyId,
-        bookingType: payload.bookingType,
+        bookingType: payload.bookingType as any,
         startTime: payload.startTime,
         endTime: payload.endTime
       };
       
       const result = await this.ratesService.calculateRate(serviceDto);
-      return NatsResponseHelper.success(result);
+      return NatsResponseHelper.success({ data: result as any });
     } catch (error) {
       this.logger.error(`NATS Failed to calculate rate: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -103,14 +117,14 @@ export class RatesNatsController {
   }
 
   @MessagePattern('pricing.rates.update')
-  async updateRate(@Payload() data: UpdateRateRequestDto): Promise<NatsResponse<RateResponseDto>> {
+  async updateRate(@Payload() data: UpdateRateRequest): Promise<UpdateRateNatsResponse> {
     try {
       this.logger.log(`Received NATS message: pricing.rates.update`);
       
       const serviceDto: UpdateRateDto = {
         tenantId: data.tenantId,
         hotelId: data.hotelId,
-        roomTypeId: data.rateId,
+        roomTypeId: data.roomTypeId,
         ratePlanId: data.ratePlanId || '', // TODO: Get default rate plan if not provided
         baseRate: data.baseRate,
         currency: 'VND',
@@ -120,7 +134,7 @@ export class RatesNatsController {
       };
       
       const result = await this.ratesService.updateRate(serviceDto);
-      return NatsResponseHelper.success(result);
+      return NatsResponseHelper.success({ data: result as any });
     } catch (error) {
       this.logger.error(`Failed to update rate: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -130,8 +144,8 @@ export class RatesNatsController {
     }
   }
 
-  @MessagePattern('pricing.rates.sync')  
-  async syncRates(@Payload() data: SyncRatesRequestDto): Promise<NatsResponse<SyncRatesResponseDto>> {
+  @MessagePattern('pricing.rates.sync')
+  async syncRates(@Payload() data: SyncRatesRequest): Promise<SyncRatesNatsResponse> {
     try {
       this.logger.log(`Received NATS message: pricing.rates.sync`);
       
@@ -144,7 +158,15 @@ export class RatesNatsController {
       };
       
       const result = await this.ratesService.syncRates(serviceDto);
-      return NatsResponseHelper.success(result);
+      // Transform to match SyncRatesResponse contract
+      const transformed = {
+        data: {
+          synced: result.details?.successCount || 0,
+          skipped: 0,
+          errors: result.details?.failureCount || 0,
+        }
+      };
+      return NatsResponseHelper.success(transformed);
     } catch (error) {
       this.logger.error(`Failed to sync rates: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -155,7 +177,7 @@ export class RatesNatsController {
   }
 
   @MessagePattern('pricing.rates.getById')
-  async getRateById(@Payload() payload: GetRateByIdRequestDto): Promise<NatsResponse<BaseRateResponseDto>> {
+  async getRateById(@Payload() payload: GetRateByIdRequest): Promise<GetRateByIdNatsResponse> {
     this.logger.log(`NATS getRateById: ID ${payload.id}, Tenant ${payload.tenantId}`);
     try {
       if (!payload.id || !payload.tenantId) {
@@ -174,7 +196,7 @@ export class RatesNatsController {
         );
       }
       
-      return NatsResponseHelper.success(result);
+      return NatsResponseHelper.success({ data: result as any });
     } catch (error) {
       this.logger.error(`NATS Failed to get rate by ID: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -185,7 +207,7 @@ export class RatesNatsController {
   }
 
   @MessagePattern('pricing.rates.create')
-  async createRate(@Payload() payload: CreateRateRequestDto): Promise<NatsResponse<CreateRateResponseDto>> {
+  async createRate(@Payload() payload: CreateRateRequest): Promise<CreateRateNatsResponse> {
     this.logger.log(`NATS createRate: Room ${payload.roomTypeId}, Rate ${payload.baseRate}`);
     try {
       if (!payload.tenantId || !payload.hotelId || !payload.roomTypeId || !payload.baseRate) {
@@ -207,7 +229,7 @@ export class RatesNatsController {
       };
       
       const result = await this.ratesService.createRate(serviceDto);
-      return NatsResponseHelper.success(result);
+      return NatsResponseHelper.success({ data: result.rate as any });
     } catch (error) {
       this.logger.error(`NATS Failed to create rate: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -218,7 +240,7 @@ export class RatesNatsController {
   }
 
   @MessagePattern('pricing.rates.updateById')
-  async updateRateById(@Payload() data: UpdateRateByIdRequestDto): Promise<NatsResponse<CreateRateResponseDto>> {
+  async updateRateById(@Payload() data: UpdateRateByIdRequest): Promise<UpdateRateByIdNatsResponse> {
     try {
       this.logger.log(`Received NATS message: pricing.rates.updateById`);
       
@@ -235,7 +257,7 @@ export class RatesNatsController {
       };
       
       const result = await this.ratesService.updateRateById(id, serviceDto);
-      return NatsResponseHelper.success(result);
+      return NatsResponseHelper.success({ data: result.rate as any });
     } catch (error) {
       this.logger.error(`Failed to update rate by ID: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -246,7 +268,7 @@ export class RatesNatsController {
   }
 
   @MessagePattern('pricing.rates.delete')
-  async deleteRate(@Payload() payload: DeleteRateRequestDto): Promise<NatsResponse<{ success: boolean; message: string }>> {
+  async deleteRate(@Payload() payload: DeleteRateRequest): Promise<DeleteRateNatsResponse> {
     this.logger.log(`NATS deleteRate: ID ${payload.id}, Tenant ${payload.tenantId}`);
     try {
       if (!payload.id || !payload.tenantId) {
@@ -274,7 +296,7 @@ export class RatesNatsController {
   }
 
   @MessagePattern('pricing.rates.getByRoomType')
-  async getRatesByRoomType(@Payload() payload: { roomTypeId: string; query: any }): Promise<NatsResponse<any>> {
+  async getRatesByRoomType(@Payload() payload: GetRatesByRoomTypeRequest): Promise<GetRatesByRoomTypeNatsResponse> {
     this.logger.log(`NATS getRatesByRoomType: RoomType ${payload.roomTypeId}`);
     try {
       if (!payload.roomTypeId) {
@@ -285,7 +307,7 @@ export class RatesNatsController {
       }
 
       const result = await this.ratesService.getRatesByRoomType(payload.roomTypeId, payload.query);
-      return NatsResponseHelper.success(result);
+      return NatsResponseHelper.success({ data: result.rates as any });
     } catch (error) {
       this.logger.error(`NATS Failed to get rates by room type: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -296,7 +318,7 @@ export class RatesNatsController {
   }
 
   @MessagePattern('pricing.rates.bulk.create')
-  async createBulkRates(@Payload() payload: { tenantId: string; hotelId: string; rates: CreateRateDto[] }): Promise<NatsResponse<any>> {
+  async createBulkRates(@Payload() payload: BulkCreateRatesRequest): Promise<BulkCreateRatesNatsResponse> {
     this.logger.log(`NATS createBulkRates: Tenant ${payload.tenantId}, Count ${payload.rates?.length}`);
     try {
       if (!payload.tenantId || !payload.hotelId || !payload.rates?.length) {
@@ -306,8 +328,15 @@ export class RatesNatsController {
         );
       }
 
-      const result = await this.ratesService.createBulkRates(payload);
-      return NatsResponseHelper.success(result);
+      const result = await this.ratesService.createBulkRates(payload as any);
+      // Transform to match BulkCreateRatesResult contract
+      const transformed = {
+        created: result.rates?.length || 0,
+        updated: 0,
+        failed: 0,
+        errors: []
+      };
+      return NatsResponseHelper.success({ data: transformed });
     } catch (error) {
       this.logger.error(`NATS Failed to create bulk rates: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -318,7 +347,7 @@ export class RatesNatsController {
   }
 
   @MessagePattern('pricing.rates.bulk.update')
-  async updateBulkRates(@Payload() payload: { tenantId: string; hotelId: string; updates: { id: string; data: UpdateRateDto }[] }): Promise<NatsResponse<any>> {
+  async updateBulkRates(@Payload() payload: BulkUpdateRatesRequest): Promise<BulkUpdateRatesNatsResponse> {
     this.logger.log(`NATS updateBulkRates: Tenant ${payload.tenantId}, Count ${payload.updates?.length}`);
     try {
       if (!payload.tenantId || !payload.hotelId || !payload.updates?.length) {
@@ -329,7 +358,13 @@ export class RatesNatsController {
       }
 
       const result = await this.ratesService.updateBulkRates(payload);
-      return NatsResponseHelper.success(result);
+      // Transform to match BulkUpdateRatesResult contract
+      const transformed = {
+        updated: result.rates?.length || 0,
+        failed: 0,
+        errors: []
+      };
+      return NatsResponseHelper.success({ data: transformed });
     } catch (error) {
       this.logger.error(`NATS Failed to update bulk rates: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -340,14 +375,7 @@ export class RatesNatsController {
   }
 
   @MessagePattern('pricing.rates.dynamic.calculate')
-  async calculateDynamicRate(@Payload() payload: {
-    tenantId: string;
-    hotelId: string;
-    roomTypeId: string;
-    checkIn: string;
-    checkOut: string;
-    guests?: number;
-  }): Promise<NatsResponse<any>> {
+  async calculateDynamicRate(@Payload() payload: CalculateDynamicRateRequest): Promise<CalculateDynamicRateNatsResponse> {
     this.logger.log(`NATS calculateDynamicRate: Room ${payload.roomTypeId}, CheckIn ${payload.checkIn}`);
     try {
       if (!payload.tenantId || !payload.hotelId || !payload.roomTypeId || !payload.checkIn || !payload.checkOut) {
@@ -365,7 +393,8 @@ export class RatesNatsController {
         payload.checkOut,
         payload.guests || 1
       );
-      return NatsResponseHelper.success(result);
+      // Transform to match DynamicRateCalculation contract
+      return NatsResponseHelper.success({ data: result as any });
     } catch (error) {
       this.logger.error(`NATS Failed to calculate dynamic rate: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -376,18 +405,7 @@ export class RatesNatsController {
   }
 
   @MessagePattern('pricing.rate.update')
-  async handleRateUpdate(@Payload() payload: {
-    tenantId: string;
-    hotelId: string;
-    roomTypeId: string;
-    ratePlanId: string;
-    date: string;
-    basePrice: number;
-    extraAdultCharge?: number;
-    extraChildCharge?: number;
-    source: string;
-    trackingId?: string;
-  }) {
+  async handleRateUpdate(@Payload() payload: RateUpdateRequest): Promise<RateUpdateNatsResponse> {
     this.logger.log(`[NATS] Received rate update from ${payload.source} for room ${payload.roomTypeId}, date ${payload.date}, trackingId: ${payload.trackingId}`);
 
     try {
@@ -421,7 +439,18 @@ export class RatesNatsController {
         await this.ratesService.baseRateRepository.save(newRate);
       }
 
-      return { success: true, message: 'Rate updated successfully', source: payload.source };
+      return {
+        success: true,
+        message: {
+          en: 'Rate updated successfully',
+          vi: 'Cập nhật giá thành công'
+        },
+        data: {
+          success: true,
+          message: 'Rate updated successfully',
+          source: payload.source
+        }
+      };
     } catch (error) {
       this.logger.error(`[NATS] Failed to update rate: ${error.message}`, error.stack);
       return { success: false, message: error.message };
@@ -429,22 +458,7 @@ export class RatesNatsController {
   }
 
   @MessagePattern('pricing.restrictions.update')
-  async handleRestrictionsUpdate(@Payload() payload: {
-    tenantId: string;
-    hotelId: string;
-    roomTypeId: string;
-    ratePlanId: string;
-    date: string;
-    restrictions: {
-      minStay: number;
-      maxStay: number;
-      closedToArrival: boolean;
-      closedToDeparture: boolean;
-      stopSell: boolean;
-    };
-    source: string;
-    trackingId?: string;
-  }) {
+  async handleRestrictionsUpdate(@Payload() payload: RestrictionsUpdateRequest): Promise<RestrictionsUpdateNatsResponse> {
     this.logger.log(`[NATS] Received restrictions update from ${payload.source} for room ${payload.roomTypeId}, date ${payload.date}, trackingId: ${payload.trackingId}`);
 
     try {
@@ -475,12 +489,31 @@ export class RatesNatsController {
         this.logger.warn(`[NATS] No existing rate for ${payload.date} - skipping restrictions update. Rate must be created first via rate.update event`);
         return {
           success: false,
-          message: 'No existing rate found - restrictions update skipped',
-          reason: 'Rate must exist before updating restrictions'
+          message: {
+            en: 'No existing rate found - restrictions update skipped',
+            vi: 'Không tìm thấy giá hiện tại - bỏ qua cập nhật hạn chế'
+          },
+          data: {
+            success: false,
+            message: 'No existing rate found - restrictions update skipped',
+            source: payload.source,
+            reason: 'Rate must exist before updating restrictions'
+          }
         };
       }
 
-      return { success: true, message: 'Restrictions updated successfully', source: payload.source };
+      return {
+        success: true,
+        message: {
+          en: 'Restrictions updated successfully',
+          vi: 'Cập nhật hạn chế thành công'
+        },
+        data: {
+          success: true,
+          message: 'Restrictions updated successfully',
+          source: payload.source
+        }
+      };
     } catch (error) {
       this.logger.error(`[NATS] Failed to update restrictions: ${error.message}`, error.stack);
       return { success: false, message: error.message };
