@@ -68,7 +68,7 @@ export class RatesNatsController {
       };
       
       const result = await this.ratesService.getRates(serviceDto);
-      return NatsResponseHelper.success({ data: result as any });
+      return NatsResponseHelper.success(result as any);
     } catch (error) {
       this.logger.error(`NATS Failed to get rates: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -106,7 +106,7 @@ export class RatesNatsController {
       };
       
       const result = await this.ratesService.calculateRate(serviceDto);
-      return NatsResponseHelper.success({ data: result as any });
+      return NatsResponseHelper.success(result as any);
     } catch (error) {
       this.logger.error(`NATS Failed to calculate rate: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -134,7 +134,7 @@ export class RatesNatsController {
       };
       
       const result = await this.ratesService.updateRate(serviceDto);
-      return NatsResponseHelper.success({ data: result as any });
+      return NatsResponseHelper.success(result as any);
     } catch (error) {
       this.logger.error(`Failed to update rate: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -196,7 +196,7 @@ export class RatesNatsController {
         );
       }
       
-      return NatsResponseHelper.success({ data: result as any });
+      return NatsResponseHelper.success(result as any);
     } catch (error) {
       this.logger.error(`NATS Failed to get rate by ID: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -229,7 +229,7 @@ export class RatesNatsController {
       };
       
       const result = await this.ratesService.createRate(serviceDto);
-      return NatsResponseHelper.success({ data: result.rate as any });
+      return NatsResponseHelper.success(result.rate as any);
     } catch (error) {
       this.logger.error(`NATS Failed to create rate: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -257,7 +257,7 @@ export class RatesNatsController {
       };
       
       const result = await this.ratesService.updateRateById(id, serviceDto);
-      return NatsResponseHelper.success({ data: result.rate as any });
+      return NatsResponseHelper.success(result.rate as any);
     } catch (error) {
       this.logger.error(`Failed to update rate by ID: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -307,7 +307,7 @@ export class RatesNatsController {
       }
 
       const result = await this.ratesService.getRatesByRoomType(payload.roomTypeId, payload.query);
-      return NatsResponseHelper.success({ data: result.rates as any });
+      return NatsResponseHelper.success(result.rates as any);
     } catch (error) {
       this.logger.error(`NATS Failed to get rates by room type: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -336,7 +336,7 @@ export class RatesNatsController {
         failed: 0,
         errors: []
       };
-      return NatsResponseHelper.success({ data: transformed });
+      return NatsResponseHelper.success(transformed);
     } catch (error) {
       this.logger.error(`NATS Failed to create bulk rates: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -364,7 +364,7 @@ export class RatesNatsController {
         failed: 0,
         errors: []
       };
-      return NatsResponseHelper.success({ data: transformed });
+      return NatsResponseHelper.success(transformed);
     } catch (error) {
       this.logger.error(`NATS Failed to update bulk rates: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -394,7 +394,7 @@ export class RatesNatsController {
         payload.guests || 1
       );
       // Transform to match DynamicRateCalculation contract
-      return NatsResponseHelper.success({ data: result as any });
+      return NatsResponseHelper.success(result as any);
     } catch (error) {
       this.logger.error(`NATS Failed to calculate dynamic rate: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
