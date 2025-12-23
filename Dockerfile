@@ -4,11 +4,11 @@ WORKDIR /app
 
 COPY package*.json ./
 
-RUN npm install
-
 RUN apk add --no-cache git
 
-RUN npm install https://github.com/rp-game/hotel_contracts.git#v0.1.23
+RUN npm install
+
+RUN npm install https://github.com/rp-game/hotel_contracts.git#v0.1.38
 
 COPY . .
 

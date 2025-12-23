@@ -1471,8 +1471,14 @@ export class RatesService {
     const [startHour] = startTime.split(':').map(Number);
     const [endHour] = endTime.split(':').map(Number);
 
-    if (startHour >= endHour) {
-      throw new Error('End time must be after start time');
+    // Handle overnight bookings (e.g., 8pm to 6am next day)
+    if (endHour < startHour) {
+      // Overnight booking: hours from startTime to midnight + hours from midnight to endTime
+      return (24 - startHour) + endHour;
+    }
+
+    if (endHour === startHour) {
+      throw new Error('End time must be different from start time');
     }
 
     return endHour - startHour;

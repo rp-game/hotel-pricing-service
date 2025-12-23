@@ -28,8 +28,10 @@ import {
   GetRatesByRoomTypeNatsResponse,
   BulkCreateRatesRequest,
   BulkCreateRatesNatsResponse,
+  BulkCreateRatesResult,
   BulkUpdateRatesRequest,
   BulkUpdateRatesNatsResponse,
+  BulkUpdateRatesResult,
   CalculateDynamicRateRequest,
   CalculateDynamicRateNatsResponse,
   RateUpdateRequest,
@@ -330,13 +332,13 @@ export class RatesNatsController {
 
       const result = await this.ratesService.createBulkRates(payload as any);
       // Transform to match BulkCreateRatesResult contract
-      const transformed = {
+      const bulkResult: BulkCreateRatesResult = {
         created: result.rates?.length || 0,
         updated: 0,
         failed: 0,
         errors: []
       };
-      return NatsResponseHelper.success(transformed);
+      return NatsResponseHelper.success({ data: bulkResult });
     } catch (error) {
       this.logger.error(`NATS Failed to create bulk rates: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -359,12 +361,12 @@ export class RatesNatsController {
 
       const result = await this.ratesService.updateBulkRates(payload);
       // Transform to match BulkUpdateRatesResult contract
-      const transformed = {
+      const bulkResult: BulkUpdateRatesResult = {
         updated: result.rates?.length || 0,
         failed: 0,
         errors: []
       };
-      return NatsResponseHelper.success(transformed);
+      return NatsResponseHelper.success({ data: bulkResult });
     } catch (error) {
       this.logger.error(`NATS Failed to update bulk rates: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
