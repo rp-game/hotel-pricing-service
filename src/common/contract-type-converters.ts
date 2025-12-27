@@ -205,6 +205,81 @@ export function mapSeasonalAdjustmentsToContract(entities: any[]): any[] {
 }
 
 /**
+ * Convert numeric string fields to actual numbers
+ * Handles TypeORM decimal column conversion (decimal/numeric types become strings)
+ */
+export function convertNumericStringsToNumbers<T extends Record<string, any>>(
+  entity: T,
+  numericFields?: (keyof T)[]
+): any {
+  if (!entity) return entity;
+
+  const converted = { ...entity };
+
+  // Default numeric fields for room type base rates
+  const defaultNumericFields = ['baseRate', 'weekdayRate', 'weekendRate', 'hourlyRate', 'adjustmentValue', 'discount_value', 'extra_adult_charge', 'extra_child_charge'];
+
+  const fieldsToConvert = numericFields && Array.isArray(numericFields) ? numericFields : (defaultNumericFields as any[]);
+
+  fieldsToConvert.forEach((field) => {
+    if (field in converted && converted[field] !== null && converted[field] !== undefined) {
+      const value = converted[field];
+      // Convert string to number if it's a string representation of a number
+      if (typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value)) {
+        (converted[field] as any) = parseFloat(value);
+      }
+    }
+  });
+
+  return converted;
+}
+
+/**
+ * Convert array of entities with numeric string fields to numbers
+ */
+export function convertArrayNumericStringsToNumbers<T extends Record<string, any>>(
+  entities: T[],
+  numericFields?: (keyof T)[]
+): any[] {
+  if (!Array.isArray(entities)) return entities;
+  return entities.map((entity) => convertNumericStringsToNumbers(entity, numericFields));
+}
+
+/**
+ * Map room type base rate entity to contract type
+ * Converts Date fields to ISO strings and numeric strings to numbers
+ */
+export function mapRoomTypeBaseRateToContract(entity: any) {
+  if (!entity) return null;
+
+  const converted = {
+    id: entity.id,
+    tenantId: entity.tenantId,
+    hotelId: entity.hotelId,
+    roomTypeId: entity.roomTypeId,
+    baseRate: typeof entity.baseRate === 'string' ? parseFloat(entity.baseRate) : entity.baseRate,
+    weekdayRate: typeof entity.weekdayRate === 'string' ? parseFloat(entity.weekdayRate) : entity.weekdayRate,
+    weekendRate: typeof entity.weekendRate === 'string' ? parseFloat(entity.weekendRate) : entity.weekendRate,
+    hourlyRate: typeof entity.hourlyRate === 'string' ? parseFloat(entity.hourlyRate) : entity.hourlyRate,
+    useWeekdayWeekend: entity.useWeekdayWeekend,
+    currency: entity.currency,
+    isActive: entity.isActive,
+    createdAt: dateToISO8601(entity.createdAt),
+    updatedAt: dateToISO8601(entity.updatedAt),
+  };
+
+  return converted;
+}
+
+/**
+ * Map array of room type base rate entities to contract type
+ */
+export function mapRoomTypeBaseRatesToContract(entities: any[]): any[] {
+  if (!Array.isArray(entities)) return [];
+  return entities.map(mapRoomTypeBaseRateToContract).filter((item) => item !== null);
+}
+
+/**
  * Interface for DateSpecificRate from service
  */
 interface DateSpecificRate {

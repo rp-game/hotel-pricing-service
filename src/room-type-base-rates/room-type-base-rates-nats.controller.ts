@@ -14,7 +14,7 @@ import {
   BulkUpsertRoomTypeBaseRatesNatsResponse,
 } from '@hotel/contracts/pricing';
 import { NatsResponseHelper } from '../common/nats-response.helper';
-import { convertDatesToISO, convertArrayDatesToISO } from '../common/contract-type-converters';
+import { mapRoomTypeBaseRateToContract, mapRoomTypeBaseRatesToContract } from '../common/contract-type-converters';
 
 /**
  * NATS Controller for RoomTypeBaseRates
@@ -33,7 +33,7 @@ export class RoomTypeBaseRatesNatsController {
 
       const rates = await this.service.findAll(data.tenantId, data.hotelId);
 
-      return NatsResponseHelper.success({ data: convertArrayDatesToISO(rates) });
+      return NatsResponseHelper.success({ data: mapRoomTypeBaseRatesToContract(rates) });
     } catch (error) {
       this.logger.error(`NATS: Error finding room type base rates: ${error.message}`);
       return NatsResponseHelper.fromError(error);
@@ -47,7 +47,7 @@ export class RoomTypeBaseRatesNatsController {
 
       const rate = await this.service.findOne(data.tenantId, data.hotelId, data.roomTypeId);
 
-      return NatsResponseHelper.success({ data: convertDatesToISO(rate) });
+      return NatsResponseHelper.success({ data: mapRoomTypeBaseRateToContract(rate) });
     } catch (error) {
       this.logger.error(`NATS: Error finding base rate: ${error.message}`);
       return NatsResponseHelper.fromError(error);
@@ -72,7 +72,7 @@ export class RoomTypeBaseRatesNatsController {
       });
 
       return NatsResponseHelper.success({
-        data: convertDatesToISO(rate),
+        data: mapRoomTypeBaseRateToContract(rate),
         message: 'Base rate upserted successfully',
       });
     } catch (error) {
@@ -107,7 +107,7 @@ export class RoomTypeBaseRatesNatsController {
       const rates = await this.service.bulkUpsert(data.tenantId, data.hotelId, data.rates);
 
       return NatsResponseHelper.success({
-        data: convertArrayDatesToISO(rates),
+        data: mapRoomTypeBaseRatesToContract(rates),
         message: `${rates.length} base rates upserted successfully`,
       });
     } catch (error) {

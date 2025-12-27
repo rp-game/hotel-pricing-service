@@ -19,6 +19,8 @@ import { SnakeNamingStrategy } from './snake-naming.strategy';
         password: configService.get('DB_PASSWORD', 'postgres'),
         database: configService.get('DB_DATABASE', 'sz_pricing'),
         entities: Object.values(entities),
+        migrations: ['dist/database/migrations/*.js'],
+        migrationsRun: configService.get('NODE_ENV', 'development') === 'development',
         synchronize: configService.get('NODE_ENV', 'development') !== 'production',
         logging: configService.get('NODE_ENV', 'development') !== 'production',
         namingStrategy: new SnakeNamingStrategy(),

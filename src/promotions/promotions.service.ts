@@ -89,8 +89,17 @@ export class PromotionsService {
     const whereConditions: any = {
       tenantId: filters.tenantId,
       hotelId: filters.hotelId,
-      isActive: true,
     };
+
+    // Filter by active status if specified, otherwise return all
+    if (filters.isActive !== undefined && filters.isActive !== null) {
+      whereConditions.isActive = filters.isActive;
+    }
+
+    // Filter by discount type if specified
+    if (filters.discountType) {
+      whereConditions.discountType = filters.discountType;
+    }
 
     // Filter by date range if provided
     if (filters.checkIn) {
@@ -100,12 +109,25 @@ export class PromotionsService {
     }
 
     // Get promotions with pagination
-    const [promotions, total] = await this.promotionRepository.findAndCount({
+    let [promotions, total] = await this.promotionRepository.findAndCount({
       where: whereConditions,
       order: { startDate: 'DESC', discountValue: 'DESC' },
       skip,
       take: limit,
     });
+
+    // Filter by search term (name or code) if provided
+    if (filters.search) {
+      const searchTerm = filters.search.toLowerCase();
+      promotions = promotions.filter(promo =>
+        promo.name.toLowerCase().includes(searchTerm) ||
+        promo.code.toLowerCase().includes(searchTerm)
+      );
+      // Update total count after search filter
+      total = promotions.length;
+      // Apply pagination to filtered results
+      promotions = promotions.slice(skip, skip + limit);
+    }
 
     // Filter by room type if specified
     let filteredPromotions = promotions;
