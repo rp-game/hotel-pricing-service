@@ -99,7 +99,7 @@ export class RatesNatsController {
         checkOut: payload.checkOut,
         guests: payload.guests,
         channel: payload.channel,
-        promoCode: payload.promoCode,
+        promoCode: payload.promoCode || (payload.promotionCodes?.length ? payload.promotionCodes[0] : undefined),
         corporateId: payload.corporateId,
         loyaltyId: payload.loyaltyId,
         bookingType: payload.bookingType as any,

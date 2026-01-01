@@ -37,6 +37,20 @@ export class GetPromotionsDto {
   @IsString()
   status?: string;
 
+  @ApiPropertyOptional({ description: 'Filter by active status', example: true })
+  @IsOptional()
+  isActive?: boolean;
+
+  @ApiPropertyOptional({ description: 'Filter by discount type (percentage, fixed, free-nights)', example: 'percentage' })
+  @IsOptional()
+  @IsString()
+  discountType?: string;
+
+  @ApiPropertyOptional({ description: 'Search term for promotion name or code', example: 'summer' })
+  @IsOptional()
+  @IsString()
+  search?: string;
+
   @ApiPropertyOptional({ description: 'Page number for pagination', example: 1 })
   @IsOptional()
   page?: number;

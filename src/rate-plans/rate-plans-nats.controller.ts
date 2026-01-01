@@ -4,6 +4,7 @@ import { RatePlanService } from './rate-plan.service';
 import { CreateRatePlanDto } from './dto/create-rate-plan.dto';
 import { UpdateRatePlanDto } from './dto/update-rate-plan.dto';
 import { CreateChannelMappingDto } from './dto/create-channel-mapping.dto';
+import { RatePlanMapper } from './mappers/rate-plan.mapper';
 import {
   CreateRatePlanRequest,
   CreateRatePlanNatsResponse,
@@ -42,7 +43,7 @@ export class RatePlansNatsController {
         success: true,
         data: {
           id: ratePlan.id,
-          ratePlan: ratePlan as any,
+          ratePlan: RatePlanMapper.toContractType(ratePlan),
         },
       };
     } catch (error) {
@@ -65,7 +66,7 @@ export class RatePlansNatsController {
       return {
         success: true,
         data: {
-          data: ratePlan as any,
+          data: RatePlanMapper.toContractType(ratePlan),
         },
       };
     } catch (error) {
@@ -88,7 +89,7 @@ export class RatePlansNatsController {
       return {
         success: true,
         data: {
-          data: ratePlan as any,
+          data: RatePlanMapper.toContractType(ratePlan),
         },
       };
     } catch (error) {
@@ -111,7 +112,7 @@ export class RatePlansNatsController {
       return {
         success: true,
         data: {
-          data: ratePlans as any,
+          data: RatePlanMapper.toContractTypes(ratePlans),
         },
       };
     } catch (error) {
@@ -238,7 +239,7 @@ export class RatePlansNatsController {
       return {
         success: true,
         data: {
-          data: ratePlans as any,
+          data: RatePlanMapper.toContractTypes(ratePlans),
         },
       };
     } catch (error) {
