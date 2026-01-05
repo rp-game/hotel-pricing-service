@@ -6,6 +6,7 @@ import { PricingSeeder } from './pricing.seeder';
 
 interface SeedOptions {
   fresh?: boolean;
+  reset?: boolean;
   entity?: string;
   env?: string;
 }
@@ -29,7 +30,7 @@ class SeedCommand {
 
       // Execute seeders
       if (!options.entity || options.entity === 'pricing') {
-        await pricingSeeder.run();
+        await pricingSeeder.run(options);
       }
 
       this.logger.log('✅ Pricing Service seeding completed successfully');
@@ -53,6 +54,9 @@ async function main() {
     switch (args[i]) {
       case '--fresh':
         options.fresh = true;
+        break;
+      case '--reset':
+        options.reset = true;
         break;
       case '--entity':
         options.entity = args[i + 1];
