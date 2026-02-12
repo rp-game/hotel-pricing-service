@@ -1,8 +1,6 @@
 import { Controller, Logger } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { LosDiscountsService } from './los-discounts.service';
-import { CreateLosDiscountDto } from './dto/create-los-discount.dto';
-import { UpdateLosDiscountDto } from './dto/update-los-discount.dto';
 import {
   FindAllLosDiscountsRequest,
   FindAllLosDiscountsNatsResponse,

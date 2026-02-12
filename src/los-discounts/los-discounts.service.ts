@@ -1,7 +1,6 @@
 import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { LosDiscountsRepository } from './los-discounts.repository';
-import { CreateLosDiscountDto } from './dto/create-los-discount.dto';
-import { UpdateLosDiscountDto } from './dto/update-los-discount.dto';
+import { CreateLosDiscountRequest, UpdateLosDiscountRequest } from '@hotel/contracts/pricing/nats';
 import { LosDiscount } from '../database/entities/los-discount.entity';
 
 const VALID_DISCOUNT_TYPES = ['PERCENTAGE', 'FIXED'];
@@ -29,7 +28,7 @@ export class LosDiscountsService {
     return discount;
   }
 
-  async create(dto: CreateLosDiscountDto): Promise<LosDiscount> {
+  async create(dto: CreateLosDiscountRequest): Promise<LosDiscount> {
     this.logger.log(`Creating LOS discount: ${dto.minNights} nights`);
 
     if (!VALID_DISCOUNT_TYPES.includes(dto.discountType.toUpperCase())) {
@@ -56,7 +55,7 @@ export class LosDiscountsService {
     return this.repository.save(discount);
   }
 
-  async update(id: string, tenantId: string, dto: UpdateLosDiscountDto): Promise<LosDiscount> {
+  async update(id: string, tenantId: string, dto: Partial<UpdateLosDiscountRequest>): Promise<LosDiscount> {
     this.logger.log(`Updating LOS discount ${id}`);
 
     const discount = await this.findById(id, tenantId);
