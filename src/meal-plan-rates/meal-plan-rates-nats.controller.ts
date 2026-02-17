@@ -1,8 +1,6 @@
 import { Controller, Logger } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { MealPlanRatesService } from './meal-plan-rates.service';
-import { CreateMealPlanRateDto } from './dto/create-meal-plan-rate.dto';
-import { UpdateMealPlanRateDto } from './dto/update-meal-plan-rate.dto';
 import {
   FindAllMealPlanRatesRequest,
   FindAllMealPlanRatesNatsResponse,

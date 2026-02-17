@@ -1,8 +1,6 @@
 import { Controller, Logger } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { DateSpecificRatesService } from './date-specific-rates.service';
-import { CreateDateRateDto } from './dto/create-date-rate.dto';
-import { BulkCreateDateRatesDto } from './dto/bulk-create-date-rates.dto';
 import {
   FindAllDateRatesRequest,
   FindAllDateRatesNatsResponse,
@@ -137,8 +135,8 @@ export class DateSpecificRatesNatsController {
     try {
       this.logger.log(`NATS: Updating date-specific rate ${data.id}`);
 
-      const { id, tenantId, ...updateData } = data;
-      const rate = await this.service.update(id, tenantId, updateData);
+      const { id, tenantId, dto } = data;
+      const rate = await this.service.update(id, tenantId, dto);
 
       return NatsResponseHelper.success({
         data: mapSpecificDateRateToContract(rate),

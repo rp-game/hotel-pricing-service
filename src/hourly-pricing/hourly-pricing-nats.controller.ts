@@ -1,15 +1,13 @@
 import { Controller, Logger } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { HourlyPricingService } from './hourly-pricing.service';
-import { CreateHourlyPricingRuleDto } from './dto/create-hourly-pricing-rule.dto';
-import { UpdateHourlyPricingRuleDto } from './dto/update-hourly-pricing-rule.dto';
-import { CreatePeakPeriodDto } from './dto/create-peak-period.dto';
-import { UpdatePeakPeriodDto } from './dto/update-peak-period.dto';
 import {
   CreateHourlyPricingRuleRequest,
   CreateHourlyPricingRuleNatsResponse,
+  CreateHourlyPricingRuleDto,
   UpdateHourlyPricingRuleRequest,
   UpdateHourlyPricingRuleNatsResponse,
+  UpdateHourlyPricingRuleDto,
   FindOneHourlyPricingRuleRequest,
   FindOneHourlyPricingRuleNatsResponse,
   FindAllHourlyPricingRulesRequest,
@@ -18,8 +16,10 @@ import {
   DeleteHourlyPricingRuleNatsResponse,
   CreatePeakPeriodRequest,
   CreatePeakPeriodNatsResponse,
+  CreatePeakPeriodDto,
   UpdatePeakPeriodRequest,
   UpdatePeakPeriodNatsResponse,
+  UpdatePeakPeriodDto,
   DeletePeakPeriodRequest,
   DeletePeakPeriodNatsResponse,
   CalculateHourlyRateRequest,

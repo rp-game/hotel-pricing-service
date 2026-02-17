@@ -52,7 +52,7 @@ export class SetSeasonalRateDto {
   @Type(() => RoomTypeRateAdjustment)
   roomTypeRates: RoomTypeRateAdjustment[];
 
-  @ApiPropertyOptional({ description: 'Day of week overrides', type: 'object', example: {
+  @ApiPropertyOptional({ description: 'Day of week overrides', example: {
     friday: { adjustmentType: RateAdjustmentType.PERCENTAGE, adjustmentValue: 10 },
     saturday: { adjustmentType: RateAdjustmentType.PERCENTAGE, adjustmentValue: 10 }
   }})

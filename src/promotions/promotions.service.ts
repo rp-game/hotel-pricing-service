@@ -139,24 +139,52 @@ export class PromotionsService {
       );
     }
 
-    const promotionsList = filteredPromotions.map(promo => ({
-      id: promo.id,
-      code: promo.code,
-      name: promo.name,
-      description: promo.description,
-      discountType: promo.discountType,
-      discountValue: Number(promo.discountValue),
-      validFrom: promo.startDate instanceof Date ? promo.startDate.toISOString().split('T')[0] : promo.startDate,
-      validTo: promo.endDate instanceof Date ? promo.endDate.toISOString().split('T')[0] : promo.endDate,
-      minStay: promo.minimumStay,
-      maxStay: promo.maximumStay,
-      advanceBookingDays: promo.minimumAdvanceBookingDays,
-      roomTypeIds: promo.applicableRoomTypes,
-      maxUses: promo.usageLimit,
-      currentUses: promo.usageCount,
-      isActive: promo.isActive,
-      createdAt: promo.createdAt instanceof Date ? promo.createdAt.toISOString() : promo.createdAt,
-    }));
+    const promotionsList = filteredPromotions.map(promo => {
+      const now = new Date();
+      const startDate = promo.startDate instanceof Date ? promo.startDate : new Date(promo.startDate);
+      const endDate = promo.endDate instanceof Date ? promo.endDate : new Date(promo.endDate);
+
+      // Compute status based on isActive and dates
+      let status: 'ACTIVE' | 'INACTIVE' | 'EXPIRED' | 'UPCOMING';
+      if (!promo.isActive) {
+        status = 'INACTIVE';
+      } else if (now < startDate) {
+        status = 'UPCOMING';
+      } else if (now > endDate) {
+        status = 'EXPIRED';
+      } else {
+        status = 'ACTIVE';
+      }
+
+      return {
+        id: promo.id,
+        tenantId: promo.tenantId,
+        hotelId: promo.hotelId,
+        name: promo.name,
+        code: promo.code,
+        description: promo.description,
+        startDate: promo.startDate instanceof Date ? promo.startDate.toISOString().split('T')[0] : promo.startDate,
+        endDate: promo.endDate instanceof Date ? promo.endDate.toISOString().split('T')[0] : promo.endDate,
+        discountType: promo.discountType,
+        discountValue: Number(promo.discountValue),
+        applicableRoomTypes: promo.applicableRoomTypes,
+        applicableChannels: promo.applicableChannels,
+        minimumStay: promo.minimumStay,
+        maximumStay: promo.maximumStay,
+        minimumAdvanceBookingDays: promo.minimumAdvanceBookingDays,
+        maximumAdvanceBookingDays: promo.maximumAdvanceBookingDays,
+        blackoutDates: promo.blackoutDates?.map(date =>
+          date instanceof Date ? date.toISOString().split('T')[0] : date
+        ),
+        usageLimit: promo.usageLimit,
+        usageCount: promo.usageCount,
+        conditions: promo.conditions,
+        isActive: promo.isActive,
+        status,
+        createdAt: promo.createdAt instanceof Date ? promo.createdAt.toISOString() : promo.createdAt,
+        updatedAt: promo.updatedAt instanceof Date ? promo.updatedAt.toISOString() : promo.updatedAt,
+      };
+    });
 
     // Return standardized pagination structure
     return {

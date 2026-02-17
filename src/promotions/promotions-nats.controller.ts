@@ -32,8 +32,14 @@ export class PromotionsNatsController {
         limit
       });
 
+      // Calculate totalPages from total and limit
+      const totalPages = Math.ceil(result.total / limit);
+
       this.logger.log(`NATS handleGetPromotions result: ${JSON.stringify(result)}`);
-      return NatsResponseHelper.success({ data: result as any });
+      return NatsResponseHelper.success({
+        ...result,
+        totalPages
+      });
     } catch (error) {
       this.logger.error(`NATS handleGetPromotions error: ${error.message}`, error.stack);
       return NatsResponseHelper.error(

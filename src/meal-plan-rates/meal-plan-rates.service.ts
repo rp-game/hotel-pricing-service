@@ -1,7 +1,6 @@
 import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { MealPlanRatesRepository } from './meal-plan-rates.repository';
-import { CreateMealPlanRateDto } from './dto/create-meal-plan-rate.dto';
-import { UpdateMealPlanRateDto } from './dto/update-meal-plan-rate.dto';
+import { CreateMealPlanRateRequest, UpdateMealPlanRateRequest } from '@hotel/contracts/pricing';
 import { MealPlanRate } from '../database/entities/meal-plan-rate.entity';
 
 const VALID_MEAL_PLAN_TYPES = ['RO', 'BB', 'HB', 'FB', 'AI'];
@@ -29,7 +28,7 @@ export class MealPlanRatesService {
     return rate;
   }
 
-  async create(dto: CreateMealPlanRateDto): Promise<MealPlanRate> {
+  async create(dto: CreateMealPlanRateRequest): Promise<MealPlanRate> {
     this.logger.log(`Creating meal plan rate ${dto.mealPlanType} for room type ${dto.roomTypeId}`);
 
     if (!VALID_MEAL_PLAN_TYPES.includes(dto.mealPlanType.toUpperCase())) {
@@ -61,7 +60,7 @@ export class MealPlanRatesService {
     return this.repository.save(rate);
   }
 
-  async update(id: string, tenantId: string, dto: UpdateMealPlanRateDto): Promise<MealPlanRate> {
+  async update(id: string, tenantId: string, dto: Partial<UpdateMealPlanRateRequest>): Promise<MealPlanRate> {
     this.logger.log(`Updating meal plan rate ${id}`);
 
     const rate = await this.findById(id, tenantId);

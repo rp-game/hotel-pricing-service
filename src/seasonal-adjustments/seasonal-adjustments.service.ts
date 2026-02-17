@@ -1,8 +1,8 @@
 import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { SeasonalAdjustmentsRepository } from './seasonal-adjustments.repository';
-import { CreateSeasonalAdjustmentDto } from './dto/create-seasonal-adjustment.dto';
-import { UpdateSeasonalAdjustmentDto } from './dto/update-seasonal-adjustment.dto';
+import { CreateSeasonalAdjustmentRequest, UpdateSeasonalAdjustmentDto } from '@hotel/contracts/pricing';
 import { SeasonalRate } from '../database/entities/seasonal-rate.entity';
+import { RateAdjustmentType } from '../common/enums/rate-adjustment-type.enum';
 
 @Injectable()
 export class SeasonalAdjustmentsService {
@@ -28,7 +28,7 @@ export class SeasonalAdjustmentsService {
     return seasonal;
   }
 
-  async create(dto: CreateSeasonalAdjustmentDto): Promise<SeasonalRate> {
+  async create(dto: CreateSeasonalAdjustmentRequest): Promise<SeasonalRate> {
     this.logger.log(`Creating seasonal adjustment for room type ${dto.roomTypeId}`);
 
     // Validate date range
@@ -55,6 +55,7 @@ export class SeasonalAdjustmentsService {
 
     return this.repository.create({
       ...dto,
+      adjustmentType: dto.adjustmentType as RateAdjustmentType,
       startDate,
       endDate,
       isActive: dto.isActive ?? true,
@@ -97,7 +98,7 @@ export class SeasonalAdjustmentsService {
       updateData.seasonName = dto.seasonName;
     }
     if (dto.adjustmentType !== undefined) {
-      updateData.adjustmentType = dto.adjustmentType;
+      updateData.adjustmentType = dto.adjustmentType as RateAdjustmentType;
     }
     if (dto.adjustmentValue !== undefined) {
       updateData.adjustmentValue = dto.adjustmentValue;

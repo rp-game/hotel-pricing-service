@@ -45,13 +45,15 @@ export class PricingSeeder extends BaseSeeder {
       await this.clearTable('room_type_base_rates');
     }
 
-    const tenantId = '550e8400-e29b-41d4-a716-446655440000';
+    const grandChainId = '550e8400-e29b-41d4-a716-446655440001';
+    const boutiqueChainId = '550e8400-e29b-41d4-a716-446655440002';
+    const beachResortId = '550e8400-e29b-41d4-a716-446655440030';
 
     const roomTypeBaseRates = [
       // Grand Hotel Hanoi (550e8400-e29b-41d4-a716-446655440010)
       {
         id: '850e8400-e29b-41d4-a716-446655440001',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440010',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440101', // Standard Room
         baseRate: 1200000.00,
@@ -64,7 +66,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '850e8400-e29b-41d4-a716-446655440002',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440010',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440102', // Deluxe Room
         baseRate: 1800000.00,
@@ -77,7 +79,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '850e8400-e29b-41d4-a716-446655440003',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440010',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440103', // Suite
         baseRate: 2500000.00,
@@ -91,7 +93,7 @@ export class PricingSeeder extends BaseSeeder {
       // Grand Hotel Sai Gon (550e8400-e29b-41d4-a716-446655440011)
       {
         id: '850e8400-e29b-41d4-a716-446655440004',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440011',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440104', // Standard Room
         baseRate: 1200000.00,
@@ -104,7 +106,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '850e8400-e29b-41d4-a716-446655440005',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440011',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440105', // Deluxe Room
         baseRate: 1800000.00,
@@ -118,7 +120,7 @@ export class PricingSeeder extends BaseSeeder {
       // Grand Hotel Da Nang (550e8400-e29b-41d4-a716-446655440012)
       {
         id: '850e8400-e29b-41d4-a716-446655440006',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440012',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440106', // Standard Room
         baseRate: 1300000.00,
@@ -131,7 +133,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '850e8400-e29b-41d4-a716-446655440007',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440012',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440107', // Deluxe Sea View Room
         baseRate: 2000000.00,
@@ -144,7 +146,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '850e8400-e29b-41d4-a716-446655440008',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440012',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440108', // Beachfront Suite
         baseRate: 2800000.00,
@@ -158,7 +160,7 @@ export class PricingSeeder extends BaseSeeder {
       // Boutique Hotel Hoan Kiem (550e8400-e29b-41d4-a716-446655440020)
       {
         id: '850e8400-e29b-41d4-a716-446655440009',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440020',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440109', // Cozy Room
         baseRate: 1500000.00,
@@ -171,7 +173,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '850e8400-e29b-41d4-a716-446655440010',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440020',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440110', // Designer Room
         baseRate: 2200000.00,
@@ -185,7 +187,7 @@ export class PricingSeeder extends BaseSeeder {
       // Boutique Hotel District 1 (550e8400-e29b-41d4-a716-446655440021)
       {
         id: '850e8400-e29b-41d4-a716-446655440011',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440021',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440111', // Artist Room
         baseRate: 1400000.00,
@@ -198,7 +200,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '850e8400-e29b-41d4-a716-446655440012',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440021',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440112', // Loft Room
         baseRate: 2000000.00,
@@ -212,7 +214,7 @@ export class PricingSeeder extends BaseSeeder {
       // Beachfront Lumiere Resort (550e8400-e29b-41d4-a716-446655440030)
       {
         id: '850e8400-e29b-41d4-a716-446655440013',
-        tenantId: tenantId,
+        tenantId: beachResortId,
         hotelId: '550e8400-e29b-41d4-a716-446655440030',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440113', // Standard Room
         baseRate: 1000000.00,
@@ -225,7 +227,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '850e8400-e29b-41d4-a716-446655440014',
-        tenantId: tenantId,
+        tenantId: beachResortId,
         hotelId: '550e8400-e29b-41d4-a716-446655440030',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440114', // Deluxe Room
         baseRate: 1600000.00,
@@ -238,7 +240,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '850e8400-e29b-41d4-a716-446655440015',
-        tenantId: tenantId,
+        tenantId: beachResortId,
         hotelId: '550e8400-e29b-41d4-a716-446655440030',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440115', // Family Room
         baseRate: 2200000.00,
@@ -270,14 +272,16 @@ export class PricingSeeder extends BaseSeeder {
     }
 
     // Use the standard test hotel/tenant IDs
-    const tenantId = '550e8400-e29b-41d4-a716-446655440000';
+    const grandChainId = '550e8400-e29b-41d4-a716-446655440001';
+    const boutiqueChainId = '550e8400-e29b-41d4-a716-446655440002';
+    const beachResortId = '550e8400-e29b-41d4-a716-446655440030';
     const ratePlanId = 'de1c5287-35b1-4e12-82de-465c26d3c9be'; // Existing rate plan from DB
 
     const baseRates = [
       // Grand Hotel Hanoi (550e8400-e29b-41d4-a716-446655440010)
       {
         id: '950e8400-e29b-41d4-a716-446655440001',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440010',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440101', // Standard Room
         ratePlanId: ratePlanId,
@@ -295,7 +299,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440002',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440010',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440102', // Deluxe Room
         ratePlanId: ratePlanId,
@@ -313,7 +317,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440003',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440010',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440103', // Suite
         ratePlanId: ratePlanId,
@@ -332,7 +336,7 @@ export class PricingSeeder extends BaseSeeder {
       // Grand Hotel Sai Gon (550e8400-e29b-41d4-a716-446655440011)
       {
         id: '950e8400-e29b-41d4-a716-446655440004',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440011',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440104', // Standard Room
         ratePlanId: ratePlanId,
@@ -350,7 +354,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440005',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440011',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440105', // Deluxe Room
         ratePlanId: ratePlanId,
@@ -369,7 +373,7 @@ export class PricingSeeder extends BaseSeeder {
       // Grand Hotel Da Nang (550e8400-e29b-41d4-a716-446655440012)
       {
         id: '950e8400-e29b-41d4-a716-446655440006',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440012',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440106', // Standard Room
         ratePlanId: ratePlanId,
@@ -387,7 +391,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440007',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440012',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440107', // Deluxe Sea View Room
         ratePlanId: ratePlanId,
@@ -405,7 +409,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440008',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440012',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440108', // Beachfront Suite
         ratePlanId: ratePlanId,
@@ -424,7 +428,7 @@ export class PricingSeeder extends BaseSeeder {
       // Boutique Hotel Hoan Kiem (550e8400-e29b-41d4-a716-446655440020)
       {
         id: '950e8400-e29b-41d4-a716-446655440009',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440020',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440109', // Cozy Room
         ratePlanId: ratePlanId,
@@ -442,7 +446,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440010',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440020',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440110', // Designer Room
         ratePlanId: ratePlanId,
@@ -461,7 +465,7 @@ export class PricingSeeder extends BaseSeeder {
       // Boutique Hotel District 1 (550e8400-e29b-41d4-a716-446655440021)
       {
         id: '950e8400-e29b-41d4-a716-446655440011',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440021',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440111', // Artist Room
         ratePlanId: ratePlanId,
@@ -479,7 +483,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440012',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440021',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440112', // Loft Room
         ratePlanId: ratePlanId,
@@ -498,7 +502,7 @@ export class PricingSeeder extends BaseSeeder {
       // Beachfront Lumiere Resort (550e8400-e29b-41d4-a716-446655440030)
       {
         id: '950e8400-e29b-41d4-a716-446655440013',
-        tenantId: tenantId,
+        tenantId: beachResortId,
         hotelId: '550e8400-e29b-41d4-a716-446655440030',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440113', // Standard Room
         ratePlanId: ratePlanId,
@@ -516,7 +520,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440014',
-        tenantId: tenantId,
+        tenantId: beachResortId,
         hotelId: '550e8400-e29b-41d4-a716-446655440030',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440114', // Deluxe Room
         ratePlanId: ratePlanId,
@@ -534,7 +538,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440015',
-        tenantId: tenantId,
+        tenantId: beachResortId,
         hotelId: '550e8400-e29b-41d4-a716-446655440030',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440115', // Family Room
         ratePlanId: ratePlanId,
@@ -570,14 +574,16 @@ export class PricingSeeder extends BaseSeeder {
       await this.clearTable('seasonal_rates');
     }
 
-    const tenantId = '550e8400-e29b-41d4-a716-446655440000';
+    const grandChainId = '550e8400-e29b-41d4-a716-446655440001';
+    const boutiqueChainId = '550e8400-e29b-41d4-a716-446655440002';
+    const beachResortId = '550e8400-e29b-41d4-a716-446655440030';
 
     const seasonalRates = [
       // Summer Peak - All hotels (June-August, 50% increase for standard, 40% for deluxe, 35% for premium)
       // Grand Hotel Hanoi
       {
         id: '950e8400-e29b-41d4-a716-446655440101',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440010',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440101', // Standard Room
         seasonName: 'Summer Peak',
@@ -590,7 +596,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440102',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440010',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440102', // Deluxe Room
         seasonName: 'Summer Peak',
@@ -603,7 +609,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440103',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440010',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440103', // Suite
         seasonName: 'Summer Peak',
@@ -617,7 +623,7 @@ export class PricingSeeder extends BaseSeeder {
       // Grand Hotel Sai Gon
       {
         id: '950e8400-e29b-41d4-a716-446655440104',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440011',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440104', // Standard Room
         seasonName: 'Summer Peak',
@@ -630,7 +636,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440105',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440011',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440105', // Deluxe Room
         seasonName: 'Summer Peak',
@@ -644,7 +650,7 @@ export class PricingSeeder extends BaseSeeder {
       // Grand Hotel Da Nang (coastal, higher summer demand)
       {
         id: '950e8400-e29b-41d4-a716-446655440106',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440012',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440106', // Standard Room
         seasonName: 'Summer Peak',
@@ -657,7 +663,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440107',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440012',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440107', // Deluxe Sea View Room
         seasonName: 'Summer Peak',
@@ -670,7 +676,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440108',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440012',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440108', // Beachfront Suite
         seasonName: 'Summer Peak',
@@ -684,7 +690,7 @@ export class PricingSeeder extends BaseSeeder {
       // Boutique Hotel Hoan Kiem
       {
         id: '950e8400-e29b-41d4-a716-446655440109',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440020',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440109', // Cozy Room
         seasonName: 'Summer Peak',
@@ -697,7 +703,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440110',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440020',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440110', // Designer Room
         seasonName: 'Summer Peak',
@@ -711,7 +717,7 @@ export class PricingSeeder extends BaseSeeder {
       // Boutique Hotel District 1
       {
         id: '950e8400-e29b-41d4-a716-446655440111',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440021',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440111', // Artist Room
         seasonName: 'Summer Peak',
@@ -724,7 +730,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440112',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440021',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440112', // Loft Room
         seasonName: 'Summer Peak',
@@ -738,7 +744,7 @@ export class PricingSeeder extends BaseSeeder {
       // Beachfront Lumiere Resort
       {
         id: '950e8400-e29b-41d4-a716-446655440113',
-        tenantId: tenantId,
+        tenantId: beachResortId,
         hotelId: '550e8400-e29b-41d4-a716-446655440030',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440113', // Standard Room
         seasonName: 'Summer Peak',
@@ -751,7 +757,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440114',
-        tenantId: tenantId,
+        tenantId: beachResortId,
         hotelId: '550e8400-e29b-41d4-a716-446655440030',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440114', // Deluxe Room
         seasonName: 'Summer Peak',
@@ -764,7 +770,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440115',
-        tenantId: tenantId,
+        tenantId: beachResortId,
         hotelId: '550e8400-e29b-41d4-a716-446655440030',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440115', // Family Room
         seasonName: 'Summer Peak',
@@ -778,7 +784,7 @@ export class PricingSeeder extends BaseSeeder {
       // Winter Low - Sample for Marais only
       {
         id: '950e8400-e29b-41d4-a716-446655440116',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440020',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440109', // Cozy Room
         seasonName: 'Winter Low',
@@ -791,7 +797,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440117',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440020',
         roomTypeId: '650e8400-e29b-41d4-a716-446655440110', // Designer Room
         seasonName: 'Winter Low',
@@ -822,13 +828,15 @@ export class PricingSeeder extends BaseSeeder {
       await this.clearTable('promotions');
     }
 
-    const tenantId = '550e8400-e29b-41d4-a716-446655440000';
+    const grandChainId = '550e8400-e29b-41d4-a716-446655440001';
+    const boutiqueChainId = '550e8400-e29b-41d4-a716-446655440002';
+    const beachResortId = '550e8400-e29b-41d4-a716-446655440030';
 
     const promotions = [
       // Grand Hotel Hanoi - Promotions
       {
         id: '950e8400-e29b-41d4-a716-446655440201',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440010',
         code: 'PARIS15',
         name: 'Paris Early Bird',
@@ -845,7 +853,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440202',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440010',
         code: 'PARISLONGSTAY',
         name: 'Paris Long Stay',
@@ -862,7 +870,7 @@ export class PricingSeeder extends BaseSeeder {
       // Grand Hotel Sai Gon - Promotions
       {
         id: '950e8400-e29b-41d4-a716-446655440203',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440011',
         code: 'LYON15',
         name: 'Lyon Early Bird',
@@ -879,7 +887,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440204',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440011',
         code: 'LYONWEEKEND',
         name: 'Lyon Weekend Special',
@@ -896,7 +904,7 @@ export class PricingSeeder extends BaseSeeder {
       // Grand Hotel Nice - Promotions
       {
         id: '950e8400-e29b-41d4-a716-446655440205',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440012',
         code: 'NICE20',
         name: 'Nice Beach Escape',
@@ -913,7 +921,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440206',
-        tenantId: tenantId,
+        tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440012',
         code: 'NICELONGSTAY',
         name: 'Nice Long Stay',
@@ -930,7 +938,7 @@ export class PricingSeeder extends BaseSeeder {
       // Boutique Hotel Hoan Kiem - Promotions
       {
         id: '950e8400-e29b-41d4-a716-446655440207',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440020',
         code: 'EARLY15',
         name: 'Early Bird Special',
@@ -947,7 +955,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440208',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440020',
         code: 'WEEKEND50',
         name: 'Weekend Getaway',
@@ -963,7 +971,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440209',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440020',
         code: 'LONGSTAY',
         name: 'Long Stay Discount',
@@ -980,7 +988,7 @@ export class PricingSeeder extends BaseSeeder {
       // Boutique Hotel District 1 - Promotions
       {
         id: '950e8400-e29b-41d4-a716-446655440210',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440021',
         code: 'MONTMARTRE15',
         name: 'Montmartre Early Bird',
@@ -997,7 +1005,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440211',
-        tenantId: tenantId,
+        tenantId: boutiqueChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440021',
         code: 'MONTMARTREWEEKEND',
         name: 'Montmartre Weekend',
@@ -1014,7 +1022,7 @@ export class PricingSeeder extends BaseSeeder {
       // Beachfront Lumiere Resort - Promotions
       {
         id: '950e8400-e29b-41d4-a716-446655440212',
-        tenantId: tenantId,
+        tenantId: beachResortId,
         hotelId: '550e8400-e29b-41d4-a716-446655440030',
         code: 'LUMIERE10',
         name: 'Lumière Early Booking',
@@ -1031,7 +1039,7 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440213',
-        tenantId: tenantId,
+        tenantId: beachResortId,
         hotelId: '550e8400-e29b-41d4-a716-446655440030',
         code: 'LUMIEREFAMILY',
         name: 'Lumière Family Package',

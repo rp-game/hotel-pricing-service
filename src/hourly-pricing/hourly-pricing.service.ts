@@ -3,10 +3,12 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { HourlyPricingRule, HourlyBlock } from '../database/entities/hourly-pricing-rule.entity';
 import { HourlyPeakPeriod } from '../database/entities/hourly-peak-period.entity';
-import { CreateHourlyPricingRuleDto } from './dto/create-hourly-pricing-rule.dto';
-import { UpdateHourlyPricingRuleDto } from './dto/update-hourly-pricing-rule.dto';
-import { CreatePeakPeriodDto } from './dto/create-peak-period.dto';
-import { UpdatePeakPeriodDto } from './dto/update-peak-period.dto';
+import {
+  CreateHourlyPricingRuleDto,
+  UpdateHourlyPricingRuleDto,
+  CreatePeakPeriodDto,
+  UpdatePeakPeriodDto,
+} from '@hotel/contracts/pricing';
 import { HourlyRateCalculationResponseDto } from './dto/hourly-rate-calculation-response.dto';
 
 interface HourlyRateCalculationParams {
@@ -46,8 +48,10 @@ export class HourlyPricingService {
       pricingStrategy: dto.pricingStrategy,
       fallbackHourlyRate: dto.fallbackHourlyRate,
       enableDynamicAdjustments: dto.enableDynamicAdjustments || false,
+      currency: dto.currency,
       validFrom: dto.validFrom ? new Date(dto.validFrom) : null,
       validTo: dto.validTo ? new Date(dto.validTo) : null,
+      priority: dto.priority,
       description: dto.description,
       isActive: true,
     });
@@ -71,8 +75,10 @@ export class HourlyPricingService {
     if (dto.fallbackHourlyRate !== undefined) rule.fallbackHourlyRate = dto.fallbackHourlyRate;
     if (dto.enableDynamicAdjustments !== undefined)
       rule.enableDynamicAdjustments = dto.enableDynamicAdjustments;
+    if (dto.currency !== undefined) rule.currency = dto.currency;
     if (dto.validFrom !== undefined) rule.validFrom = dto.validFrom ? new Date(dto.validFrom) : null;
     if (dto.validTo !== undefined) rule.validTo = dto.validTo ? new Date(dto.validTo) : null;
+    if (dto.priority !== undefined) rule.priority = dto.priority;
     if (dto.isActive !== undefined) rule.isActive = dto.isActive;
     if (dto.description !== undefined) rule.description = dto.description;
 

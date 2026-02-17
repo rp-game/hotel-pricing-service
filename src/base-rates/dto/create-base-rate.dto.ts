@@ -55,7 +55,7 @@ export class CreateBaseRateDto {
   @IsNotEmpty()
   endDate: string;
 
-  @ApiPropertyOptional({ description: 'Day of week pricing', type: 'object', example: {
+  @ApiPropertyOptional({ description: 'Day of week pricing', example: {
     monday: 100,
     tuesday: 100,
     wednesday: 100,

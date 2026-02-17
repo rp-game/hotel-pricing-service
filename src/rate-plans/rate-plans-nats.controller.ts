@@ -1,13 +1,11 @@
 import { Controller, Logger } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { RatePlanService } from './rate-plan.service';
-import { CreateRatePlanDto } from './dto/create-rate-plan.dto';
-import { UpdateRatePlanDto } from './dto/update-rate-plan.dto';
-import { CreateChannelMappingDto } from './dto/create-channel-mapping.dto';
 import { RatePlanMapper } from './mappers/rate-plan.mapper';
 import {
   CreateRatePlanRequest,
   CreateRatePlanNatsResponse,
+  UpdateRatePlanDto,
   UpdateRatePlanRequest,
   UpdateRatePlanNatsResponse,
   GetRatePlanRequest,
@@ -20,6 +18,7 @@ import {
   GetChannelMappingsNatsResponse,
   AddChannelMappingRequest,
   AddChannelMappingNatsResponse,
+  CreateChannelMappingDto,
   RemoveChannelMappingRequest,
   RemoveChannelMappingNatsResponse,
   FindRatePlansByChannelRequest,
@@ -38,13 +37,11 @@ export class RatePlansNatsController {
   async handleCreate(@Payload() data: CreateRatePlanRequest): Promise<CreateRatePlanNatsResponse> {
     try {
       this.logger.log(`NATS: Creating rate plan: ${data.name}`);
-      const ratePlan = await this.ratePlanService.create(data as any);
+      const ratePlan = await this.ratePlanService.create(data);
+      const contractData = RatePlanMapper.toContractType(ratePlan);
       return {
         success: true,
-        data: {
-          id: ratePlan.id,
-          ratePlan: RatePlanMapper.toContractType(ratePlan),
-        },
+        data: contractData,
       };
     } catch (error) {
       this.logger.error(`NATS: Error creating rate plan: ${error.message}`, error.stack);
@@ -131,15 +128,17 @@ export class RatePlansNatsController {
   async handleCalculatePrice(@Payload() data: CalculateRatePlanPriceRequest): Promise<CalculateRatePlanPriceNatsResponse> {
     try {
       this.logger.log(`NATS: Calculating price for rate plan: ${data.ratePlanId}`);
-      const price = await this.ratePlanService.calculateFinalPrice(data.ratePlanId, data.basePrice);
+      const ratePlan = await this.ratePlanService.getRatePlanWithParent(data.ratePlanId);
+      const calculatedPrice = await this.ratePlanService.calculateFinalPrice(data.ratePlanId, data.basePrice);
       return {
         success: true,
         data: {
-          data: {
-            finalPrice: price,
-            basePrice: data.basePrice,
-            adjustments: [],
-          },
+          ratePlanId: data.ratePlanId,
+          basePrice: data.basePrice,
+          calculatedPrice: calculatedPrice,
+          derivationType: ratePlan.derivationType as any,
+          derivationValue: ratePlan.derivationValue ?? undefined,
+          currency: 'USD', // Default currency, should be from hotel settings
         },
       };
     } catch (error) {
@@ -181,10 +180,7 @@ export class RatePlansNatsController {
   async handleAddChannelMapping(@Payload() data: AddChannelMappingRequest): Promise<AddChannelMappingNatsResponse> {
     try {
       this.logger.log(`NATS: Adding channel mapping to rate plan: ${data.ratePlanId}`);
-      const mapping = await this.ratePlanService.addChannelMapping(data.ratePlanId, {
-        ...data.dto,
-        channelName: data.dto.channelRatePlanName, // Use channelRatePlanName as channelName
-      });
+      const mapping = await this.ratePlanService.addChannelMapping(data.ratePlanId, data.dto);
       return {
         success: true,
         data: {

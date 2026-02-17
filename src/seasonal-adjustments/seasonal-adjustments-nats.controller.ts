@@ -1,8 +1,6 @@
 import { Controller, Logger } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { SeasonalAdjustmentsService } from './seasonal-adjustments.service';
-import { CreateSeasonalAdjustmentDto } from './dto/create-seasonal-adjustment.dto';
-import { UpdateSeasonalAdjustmentDto } from './dto/update-seasonal-adjustment.dto';
 import {
   FindAllSeasonalAdjustmentsRequest,
   FindAllSeasonalAdjustmentsNatsResponse,
@@ -63,7 +61,7 @@ export class SeasonalAdjustmentsNatsController {
     try {
       this.logger.log(`NATS: Creating seasonal adjustment for room type ${dto.roomTypeId}`);
 
-      const adjustment = await this.service.create(dto as any);
+      const adjustment = await this.service.create(dto);
 
       return NatsResponseHelper.success({
         data: mapSeasonalAdjustmentToContract(adjustment),
@@ -82,7 +80,7 @@ export class SeasonalAdjustmentsNatsController {
     try {
       this.logger.log(`NATS: Updating seasonal adjustment ${data.id}`);
 
-      const adjustment = await this.service.update(data.id, data.tenantId, data.dto as any);
+      const adjustment = await this.service.update(data.id, data.tenantId, data.dto);
 
       return NatsResponseHelper.success({
         data: mapSeasonalAdjustmentToContract(adjustment),

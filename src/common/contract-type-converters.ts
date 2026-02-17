@@ -63,7 +63,8 @@ export function convertArrayDatesToISO<T extends Record<string, any>>(
 
 /**
  * Map channel pricing entity to contract type
- * Handles field name mappings and type conversions
+ * Preserves nested pricingConfig structure from entity
+ * Matches ChannelRateMapping class in contracts
  */
 export function mapChannelRateMappingToContract(entity: any) {
   if (!entity) return null;
@@ -72,15 +73,18 @@ export function mapChannelRateMappingToContract(entity: any) {
     id: entity.id,
     tenantId: entity.tenantId,
     hotelId: entity.hotelId,
-    channelProviderId: entity.channelProviderId || entity.channelProvider?.id,
-    channelName: entity.channelName || entity.channelProvider?.name || '',
     ratePlanId: entity.ratePlanId,
-    markupType: entity.markupType,
-    markupValue: entity.markupValue,
-    minRate: entity.minRate,
-    maxRate: entity.maxRate,
-    commissionIncluded: entity.commissionIncluded,
+    channelProvider: entity.channelProvider,
+    channelName: entity.channelName,
+    externalRateId: entity.externalRateId,
     isActive: entity.isActive,
+    pricingConfig: entity.pricingConfig ? {
+      markupType: entity.pricingConfig.markupType,
+      markupValue: entity.pricingConfig.markupValue,
+      minRate: entity.pricingConfig.minRate,
+      maxRate: entity.pricingConfig.maxRate,
+      commissionIncluded: entity.pricingConfig.commissionIncluded,
+    } : null,
     createdAt: dateToISO8601(entity.createdAt),
     updatedAt: dateToISO8601(entity.updatedAt),
   };

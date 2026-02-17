@@ -1,7 +1,6 @@
 import { Injectable, Logger, NotFoundException, ConflictException } from '@nestjs/common';
 import { DateSpecificRatesRepository } from './date-specific-rates.repository';
-import { CreateDateRateDto } from './dto/create-date-rate.dto';
-import { BulkCreateDateRatesDto } from './dto/bulk-create-date-rates.dto';
+import { CreateSpecificDateRateRequest, BulkCreateSpecificDateRatesRequest } from '@hotel/contracts/pricing';
 import { DateSpecificRate } from '../database/entities/date-specific-rate.entity';
 
 @Injectable()
@@ -52,7 +51,7 @@ export class DateSpecificRatesService {
     return calendar;
   }
 
-  async create(dto: CreateDateRateDto): Promise<DateSpecificRate> {
+  async create(dto: CreateSpecificDateRateRequest): Promise<DateSpecificRate> {
     this.logger.log(`Creating date-specific rate for ${dto.date}`);
 
     const date = new Date(dto.date);
@@ -77,7 +76,7 @@ export class DateSpecificRatesService {
     });
   }
 
-  async bulkCreate(dto: BulkCreateDateRatesDto): Promise<{ created: number; dates: string[] }> {
+  async bulkCreate(dto: BulkCreateSpecificDateRatesRequest): Promise<{ created: number; dates: string[] }> {
     this.logger.log(`Bulk creating ${dto.rates.length} date-specific rates`);
 
     const createdRates: DateSpecificRate[] = [];
@@ -119,12 +118,12 @@ export class DateSpecificRatesService {
     };
   }
 
-  async update(id: string, tenantId: string, updateData: Partial<DateSpecificRate>): Promise<DateSpecificRate> {
+  async update(id: string, tenantId: string, updateDto: { rate?: number; notes?: string; isActive?: boolean }): Promise<DateSpecificRate> {
     this.logger.log(`Updating date-specific rate ${id}`);
 
     await this.findById(id, tenantId); // Verify it exists
 
-    const updated = await this.repository.update(id, tenantId, updateData);
+    const updated = await this.repository.update(id, tenantId, updateDto);
     if (!updated) {
       throw new NotFoundException(`Date-specific rate with ID ${id} not found`);
     }

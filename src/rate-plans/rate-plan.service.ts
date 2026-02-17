@@ -3,9 +3,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { RatePlan } from '../database/entities/rate-plan.entity';
 import { ChannelRateMapping } from '../database/entities/channel-rate-mapping.entity';
-import { CreateRatePlanDto } from './dto/create-rate-plan.dto';
-import { UpdateRatePlanDto } from './dto/update-rate-plan.dto';
-import { CreateChannelMappingDto } from './dto/create-channel-mapping.dto';
+import {
+  CreateRatePlanRequest as CreateRatePlanDto,
+  UpdateRatePlanDto,
+  CreateChannelMappingDto,
+} from '@hotel/contracts/pricing';
 
 @Injectable()
 export class RatePlanService {
