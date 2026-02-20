@@ -2,6 +2,7 @@ import { Controller, Logger } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { HourlyPricingService } from './hourly-pricing.service';
 import {
+  HourlyRateCalculation,
   CreateHourlyPricingRuleRequest,
   CreateHourlyPricingRuleNatsResponse,
   CreateHourlyPricingRuleDto,
@@ -197,7 +198,31 @@ export class HourlyPricingNatsController {
         seasonalAdjustment: data.seasonalAdjustment || 0,
         promotionDiscount: data.promotionDiscount || 0,
       });
-      return NatsResponseHelper.success(calculation as any);
+      const startHour = parseInt(data.startTime?.split(':')[0] ?? '0', 10);
+      const endHour = parseInt(data.endTime?.split(':')[0] ?? '0', 10);
+      const totalHours = endHour > startHour ? endHour - startHour : 0;
+      const hourlyCalc: HourlyRateCalculation = {
+        roomTypeId: data.roomTypeId,
+        checkIn: data.checkIn,
+        startTime: data.startTime,
+        endTime: data.endTime,
+        totalHours,
+        blocks: (calculation.breakdown?.blocks || []).map((b: any) => ({
+          blockName: b.blockName,
+          hours: b.hours,
+          ratePerHour: b.ratePerHour,
+          subtotal: b.charge ?? b.subtotal ?? 0,
+          isFlat: false,
+        })),
+        baseTotal: calculation.baseAmount,
+        peakAdjustments: [],
+        occupancyAdjustment: calculation.dynamicAdjustments?.occupancy ?? 0,
+        seasonalAdjustment: calculation.dynamicAdjustments?.seasonal ?? 0,
+        promotionDiscount: data.promotionDiscount ?? 0,
+        finalTotal: calculation.totalRate,
+        currency: 'VND',
+      };
+      return NatsResponseHelper.success({ data: hourlyCalc });
     } catch (error) {
       this.logger.error(`Error calculating hourly rate: ${error.message}`);
       return NatsResponseHelper.fromError(error);

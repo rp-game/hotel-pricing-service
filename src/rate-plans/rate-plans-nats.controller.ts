@@ -2,7 +2,9 @@ import { Controller, Logger } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { RatePlanService } from './rate-plan.service';
 import { RatePlanMapper } from './mappers/rate-plan.mapper';
+import { mapChannelMappingToResponse, mapChannelMappingsToResponses } from '../common/contract-type-converters';
 import {
+  DerivationTypeEnum,
   CreateRatePlanRequest,
   CreateRatePlanNatsResponse,
   UpdateRatePlanDto,
@@ -136,7 +138,7 @@ export class RatePlansNatsController {
           ratePlanId: data.ratePlanId,
           basePrice: data.basePrice,
           calculatedPrice: calculatedPrice,
-          derivationType: ratePlan.derivationType as any,
+          derivationType: ratePlan.derivationType as DerivationTypeEnum,
           derivationValue: ratePlan.derivationValue ?? undefined,
           currency: 'USD', // Default currency, should be from hotel settings
         },
@@ -161,7 +163,7 @@ export class RatePlansNatsController {
       return {
         success: true,
         data: {
-          data: mappings as any,
+          data: mapChannelMappingsToResponses(mappings),
         },
       };
     } catch (error) {
@@ -184,7 +186,7 @@ export class RatePlansNatsController {
       return {
         success: true,
         data: {
-          data: mapping as any,
+          data: mapChannelMappingToResponse(mapping),
         },
       };
     } catch (error) {

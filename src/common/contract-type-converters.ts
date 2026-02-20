@@ -2,6 +2,8 @@
  * Type converters to map service entities to NATS contract types
  * Handles: Date → ISO string, field mapping, structure alignment
  */
+import { Rate } from '@hotel/contracts/pricing';
+import { ChannelRateMappingResponse } from '@hotel/contracts/pricing/nats';
 
 /**
  * Convert Date to ISO string format (YYYY-MM-DD)
@@ -281,6 +283,61 @@ export function mapRoomTypeBaseRateToContract(entity: any) {
 export function mapRoomTypeBaseRatesToContract(entities: any[]): any[] {
   if (!Array.isArray(entities)) return [];
   return entities.map(mapRoomTypeBaseRateToContract).filter((item) => item !== null);
+}
+
+/**
+ * Map RatePlanPricing entity to contract Rate type
+ * Converts Date fields to ISO strings, decimal strings to numbers
+ */
+export function mapRatePlanPricingToRate(entity: any): Rate {
+  return {
+    id: entity.id,
+    tenantId: entity.tenantId,
+    hotelId: entity.hotelId,
+    roomTypeId: entity.roomTypeId,
+    ratePlanId: entity.ratePlanId,
+    basePrice: typeof entity.basePrice === 'string' ? parseFloat(entity.basePrice) : Number(entity.basePrice),
+    startDate: entity.startDate instanceof Date ? dateToISOString(entity.startDate) : String(entity.startDate),
+    endDate: entity.endDate instanceof Date ? dateToISOString(entity.endDate) : String(entity.endDate),
+    currency: entity.currency ?? 'VND',
+    status: entity.isActive ? 'ACTIVE' : 'INACTIVE',
+    lengthOfStayRules: entity.lengthOfStayRules,
+    isActive: entity.isActive,
+    createdAt: dateToISO8601(entity.createdAt),
+    updatedAt: dateToISO8601(entity.updatedAt),
+  };
+}
+
+/**
+ * Map array of RatePlanPricing entities to contract Rate types
+ */
+export function mapRatePlanPricingsToRates(entities: any[]): Rate[] {
+  if (!Array.isArray(entities)) return [];
+  return entities.map(mapRatePlanPricingToRate);
+}
+
+/**
+ * Map ChannelRateMapping entity (from rate-plans module) to contract ChannelRateMappingResponse
+ * Note: entity has channelProvider+channelName; contract has channelId — uses channelProvider as channelId
+ */
+export function mapChannelMappingToResponse(entity: any): ChannelRateMappingResponse {
+  return {
+    id: entity.id,
+    ratePlanId: entity.ratePlanId,
+    channelId: entity.channelProvider,
+    externalRatePlanId: entity.externalRateId,
+    isActive: entity.isActive,
+    createdAt: dateToISO8601(entity.createdAt),
+    updatedAt: dateToISO8601(entity.updatedAt),
+  };
+}
+
+/**
+ * Map array of ChannelRateMapping entities to contract ChannelRateMappingResponse types
+ */
+export function mapChannelMappingsToResponses(entities: any[]): ChannelRateMappingResponse[] {
+  if (!Array.isArray(entities)) return [];
+  return entities.map(mapChannelMappingToResponse);
 }
 
 /**

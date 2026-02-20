@@ -1,5 +1,5 @@
 import { RatePlan as RatePlanEntity } from '../../database/entities/rate-plan.entity';
-import { CreateRatePlanResponse, RatePlanTypeEnum } from '@hotel/contracts/pricing';
+import { CreateRatePlanResponse, RatePlanTypeEnum, DerivationTypeEnum } from '@hotel/contracts/pricing';
 
 /**
  * Maps RatePlan entity to contract response type
@@ -18,7 +18,7 @@ export class RatePlanMapper {
       name: entity.name,
       type: entity.type as RatePlanTypeEnum, // 'BASE' | 'DERIVED'
       parentRatePlanId: entity.parentRatePlanId || undefined,
-      derivationType: entity.derivationType as any || undefined,
+      derivationType: entity.derivationType as DerivationTypeEnum || undefined,
       derivationValue: entity.derivationValue ?? undefined,
       description: entity.description || undefined,
       isActive: entity.isActive,

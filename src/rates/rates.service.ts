@@ -8,6 +8,8 @@ import { CalculateRateDto } from './dto/calculate-rate.dto';
 import { UpdateRateDto } from './dto/update-rate.dto';
 import { SyncRatesDto } from './dto/sync-rates.dto';
 import { CreateRateDto } from './dto/create-rate.dto';
+import { GetRatesResponse, BulkCreateRatesRequest } from '@hotel/contracts/pricing/nats';
+import { DynamicRateCalculation } from '@hotel/contracts/pricing';
 import { BulkRateDto } from './dto/bulk-rate.dto';
 import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
 import { SeasonalRate } from '../database/entities/seasonal-rate.entity';
@@ -81,7 +83,7 @@ export class RatesService {
   /**
    * Get room rates based on criteria
    */
-  async getRates(getRatesDto: GetRatesDto) {
+  async getRates(getRatesDto: GetRatesDto): Promise<GetRatesResponse> {
     this.logger.log(`Getting rates with criteria: ${JSON.stringify(getRatesDto)}`);
     
     try {
@@ -253,7 +255,7 @@ export class RatesService {
   /**
    * Calculate real-time rates based on input parameters
    */
-  async calculateRate(calculateRateDto: CalculateRateDto) {
+  async calculateRate(calculateRateDto: CalculateRateDto): Promise<DynamicRateCalculation> {
     this.logger.log(`Calculating rates with params: ${JSON.stringify(calculateRateDto)}`);
 
     const { tenantId, hotelId, roomTypeId, checkIn, checkOut, guests, bookingType, startTime, endTime } = calculateRateDto;
@@ -1339,7 +1341,7 @@ export class RatesService {
   /**
    * Create multiple rates in bulk
    */
-  async createBulkRates(bulkCreateDto: BulkRateDto) {
+  async createBulkRates(bulkCreateDto: BulkCreateRatesRequest) {
     this.logger.log(`Creating bulk rates: ${JSON.stringify(bulkCreateDto)}`);
     
     if (!bulkCreateDto.rates || bulkCreateDto.rates.length === 0) {

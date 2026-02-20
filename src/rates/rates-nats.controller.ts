@@ -7,7 +7,10 @@ import { CalculateRateDto } from './dto/calculate-rate.dto';
 import { UpdateRateDto } from './dto/update-rate.dto';
 import { SyncRatesDto } from './dto/sync-rates.dto';
 import { CreateRateDto, RateStatus } from './dto/create-rate.dto';
+import { mapRatePlanPricingToRate, mapRatePlanPricingsToRates } from '../common/contract-type-converters';
 import {
+  Rate,
+  DynamicRateCalculation,
   GetRatesRequest,
   GetRatesNatsResponse,
   CalculateRateRequest,
@@ -70,7 +73,7 @@ export class RatesNatsController {
       };
       
       const result = await this.ratesService.getRates(serviceDto);
-      return NatsResponseHelper.success(result as any);
+      return NatsResponseHelper.success(result);
     } catch (error) {
       this.logger.error(`NATS Failed to get rates: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -102,13 +105,13 @@ export class RatesNatsController {
         promoCode: payload.promoCode || (payload.promotionCodes?.length ? payload.promotionCodes[0] : undefined),
         corporateId: payload.corporateId,
         loyaltyId: payload.loyaltyId,
-        bookingType: payload.bookingType as any,
+        bookingType: payload.bookingType,
         startTime: payload.startTime,
         endTime: payload.endTime
       };
-      
+
       const result = await this.ratesService.calculateRate(serviceDto);
-      return NatsResponseHelper.success(result as any);
+      return NatsResponseHelper.success({ data: result });
     } catch (error) {
       this.logger.error(`NATS Failed to calculate rate: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -136,7 +139,22 @@ export class RatesNatsController {
       };
       
       const result = await this.ratesService.updateRate(serviceDto);
-      return NatsResponseHelper.success(result as any);
+      const updated = result.updatedRates?.[0] as { id?: string; updatedAt?: string } | undefined;
+      const rate: Rate = {
+        id: updated?.id ?? '',
+        tenantId: data.tenantId,
+        hotelId: data.hotelId,
+        roomTypeId: data.roomTypeId,
+        basePrice: data.baseRate,
+        startDate: data.startDate,
+        endDate: data.endDate,
+        currency: 'VND',
+        status: 'ACTIVE',
+        isActive: true,
+        createdAt: new Date().toISOString(),
+        updatedAt: updated?.updatedAt ?? new Date().toISOString(),
+      };
+      return NatsResponseHelper.success({ data: rate });
     } catch (error) {
       this.logger.error(`Failed to update rate: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -198,7 +216,7 @@ export class RatesNatsController {
         );
       }
       
-      return NatsResponseHelper.success(result as any);
+      return NatsResponseHelper.success({ data: mapRatePlanPricingToRate(result) });
     } catch (error) {
       this.logger.error(`NATS Failed to get rate by ID: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -231,7 +249,7 @@ export class RatesNatsController {
       };
       
       const result = await this.ratesService.createRate(serviceDto);
-      return NatsResponseHelper.success(result.rate as any);
+      return NatsResponseHelper.success({ data: mapRatePlanPricingToRate(result.rate) });
     } catch (error) {
       this.logger.error(`NATS Failed to create rate: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -259,7 +277,7 @@ export class RatesNatsController {
       };
       
       const result = await this.ratesService.updateRateById(id, serviceDto);
-      return NatsResponseHelper.success(result.rate as any);
+      return NatsResponseHelper.success({ data: mapRatePlanPricingToRate(result.rate) });
     } catch (error) {
       this.logger.error(`Failed to update rate by ID: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -309,7 +327,7 @@ export class RatesNatsController {
       }
 
       const result = await this.ratesService.getRatesByRoomType(payload.roomTypeId, payload.query);
-      return NatsResponseHelper.success(result.rates as any);
+      return NatsResponseHelper.success({ data: mapRatePlanPricingsToRates(result.rates) });
     } catch (error) {
       this.logger.error(`NATS Failed to get rates by room type: ${error.message}`, error.stack);
       return NatsResponseHelper.error(
@@ -330,7 +348,7 @@ export class RatesNatsController {
         );
       }
 
-      const result = await this.ratesService.createBulkRates(payload as any);
+      const result = await this.ratesService.createBulkRates(payload);
       // Transform to match BulkCreateRatesResult contract
       const bulkResult: BulkCreateRatesResult = {
         created: result.rates?.length || 0,
@@ -395,8 +413,35 @@ export class RatesNatsController {
         payload.checkOut,
         payload.guests || 1
       );
-      // Transform to match DynamicRateCalculation contract
-      return NatsResponseHelper.success(result as any);
+      const nights = Math.ceil(
+        (new Date(payload.checkOut).getTime() - new Date(payload.checkIn).getTime()) / (1000 * 60 * 60 * 24)
+      );
+      const calculation: DynamicRateCalculation = {
+        tenantId: payload.tenantId,
+        hotelId: payload.hotelId,
+        roomTypeId: payload.roomTypeId,
+        checkIn: payload.checkIn,
+        checkOut: payload.checkOut,
+        guests: payload.guests || 1,
+        nights,
+        units: nights,
+        baseRate: result.baseRate,
+        calculatedRate: result.dynamicRate,
+        currency: 'VND',
+        breakdown: {
+          baseAmount: result.baseRate,
+          seasonalAdjustment: result.adjustments?.seasonal ?? 0,
+          occupancyAdjustment: result.adjustments?.occupancy ?? 0,
+          lengthOfStayDiscount: result.adjustments?.lengthOfStay ?? 0,
+          promotionDiscount: result.adjustments?.promotion ?? 0,
+          yieldAdjustment: result.adjustments?.demand ?? 0,
+          advanceBookingDiscount: 0,
+          lastMinuteDiscount: 0,
+          taxes: 0,
+        },
+        adjustmentDetails: result.confidence ? [`Confidence: ${result.confidence}`] : [],
+      };
+      return NatsResponseHelper.success({ data: calculation });
     } catch (error) {
       this.logger.error(`NATS Failed to calculate dynamic rate: ${error.message}`, error.stack);
       return NatsResponseHelper.error(

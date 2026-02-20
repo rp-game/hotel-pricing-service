@@ -1,11 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsDateString, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, IsEnum, Matches, ValidateIf } from 'class-validator';
 
-enum BookingType {
-  OVERNIGHT = 'OVERNIGHT',
-  HOURLY = 'HOURLY',
-}
-
 export class CalculateRateDto {
   @ApiProperty({ description: 'Tenant ID', example: '123e4567-e89b-12d3-a456-426614174000' })
   @IsUUID()
@@ -59,18 +54,18 @@ export class CalculateRateDto {
 
   @ApiPropertyOptional({ description: 'Booking type (OVERNIGHT for nights, HOURLY for hours)', enum: ['OVERNIGHT', 'HOURLY'], example: 'OVERNIGHT' })
   @IsOptional()
-  @IsEnum(BookingType)
-  bookingType?: BookingType;
+  @IsEnum(['OVERNIGHT', 'HOURLY'])
+  bookingType?: string;
 
   @ApiPropertyOptional({ description: 'Start time for hourly bookings (HH:00 format)', example: '09:00' })
   @IsOptional()
   @Matches(/^([0-1][0-9]|2[0-3]):00$/, { message: 'Start time must be in HH:00 format' })
-  @ValidateIf((o) => o.bookingType === BookingType.HOURLY)
+  @ValidateIf((o) => o.bookingType === 'HOURLY')
   startTime?: string;
 
   @ApiPropertyOptional({ description: 'End time for hourly bookings (HH:00 format)', example: '14:00' })
   @IsOptional()
   @Matches(/^([0-1][0-9]|2[0-3]):00$/, { message: 'End time must be in HH:00 format' })
-  @ValidateIf((o) => o.bookingType === BookingType.HOURLY)
+  @ValidateIf((o) => o.bookingType === 'HOURLY')
   endTime?: string;
 }
