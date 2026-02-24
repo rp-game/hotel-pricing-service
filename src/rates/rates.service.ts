@@ -379,6 +379,8 @@ export class RatesService {
         tenantId, hotelId, roomTypeId, checkIn, checkOut, nights
       );
 
+      this.logger.log(`📊 Dynamic adjustments: advance=${adjustments.advanceBookingDiscount}%, los=${adjustments.lengthOfStayDiscount}%, details=${JSON.stringify(adjustments.details)}`);
+
       // 4. Apply seasonal rate adjustments (OVERNIGHT only)
       const seasonalAdjustment = await this.calculateSeasonalAdjustments(
         tenantId, hotelId, roomTypeId, checkIn, checkOut, effectiveRate
@@ -402,37 +404,41 @@ export class RatesService {
 
       // Apply occupancy-based adjustment
       if (adjustments.occupancyAdjustment !== 0) {
-        const occupancyAmount = (effectiveRate * adjustments.occupancyAdjustment) / 100;
+        const occupancyAmount = (finalRate * adjustments.occupancyAdjustment) / 100;
         finalRate += occupancyAmount;
         breakdown.occupancyAdjustment = occupancyAmount;
       }
 
-      // Apply length of stay discount
-      if (adjustments.lengthOfStayDiscount !== 0) {
-        const losAmount = (effectiveRate * adjustments.lengthOfStayDiscount) / 100;
-        this.logger.log(`Applying LOS discount: effectiveRate=${effectiveRate}, los%=${adjustments.lengthOfStayDiscount}, losAmount=${losAmount}`);
-        finalRate += losAmount;
-        breakdown.lengthOfStayDiscount = losAmount;
-      }
+      // Apply discounts sequentially (compounding):
+      // 1. Apply advance booking discount first (if no seasonal adjustment)
+      // 2. Then apply LOS discount to the remaining amount (if no seasonal adjustment)
+      if (seasonalAdjustment === 0) {
+        if (adjustments.advanceBookingDiscount !== 0) {
+          const advanceAmount = (finalRate * adjustments.advanceBookingDiscount) / 100;
+          this.logger.log(`Applying advance discount: currentRate=${finalRate}, advance%=${adjustments.advanceBookingDiscount}, advanceAmount=${advanceAmount}`);
+          finalRate += advanceAmount;
+          breakdown.advanceBookingDiscount = advanceAmount;
+        }
 
-      // Apply advance booking discount
-      if (adjustments.advanceBookingDiscount !== 0) {
-        const advanceAmount = (effectiveRate * adjustments.advanceBookingDiscount) / 100;
-        this.logger.log(`Applying advance discount: effectiveRate=${effectiveRate}, advance%=${adjustments.advanceBookingDiscount}, advanceAmount=${advanceAmount}`);
-        finalRate += advanceAmount;
-        breakdown.advanceBookingDiscount = advanceAmount;
+        // Apply LOS discount to the rate after advance discount (sequential/compound)
+        if (adjustments.lengthOfStayDiscount !== 0) {
+          const losAmount = (finalRate * adjustments.lengthOfStayDiscount) / 100;
+          this.logger.log(`Applying LOS discount: currentRate=${finalRate}, los%=${adjustments.lengthOfStayDiscount}, losAmount=${losAmount}`);
+          finalRate += losAmount;
+          breakdown.lengthOfStayDiscount = losAmount;
+        }
       }
 
       // Apply last minute discount
       if (adjustments.lastMinuteDiscount !== 0) {
-        const lastMinuteAmount = (effectiveRate * adjustments.lastMinuteDiscount) / 100;
+        const lastMinuteAmount = (finalRate * adjustments.lastMinuteDiscount) / 100;
         finalRate += lastMinuteAmount;
         breakdown.lastMinuteDiscount = lastMinuteAmount;
       }
 
       // Apply yield management adjustment
       if (adjustments.yieldAdjustment !== 0) {
-        const yieldAmount = (effectiveRate * adjustments.yieldAdjustment) / 100;
+        const yieldAmount = (finalRate * adjustments.yieldAdjustment) / 100;
         finalRate += yieldAmount;
         breakdown.yieldAdjustment = yieldAmount;
       }
@@ -804,6 +810,8 @@ export class RatesService {
       return foundationRate;
     }
 
+    this.logger.log(`Found RatePlanPricing: basePrice=${ratePlanPricing.basePrice}, fridayPrice=${ratePlanPricing.fridayPrice}, saturdayPrice=${ratePlanPricing.saturdayPrice}`);
+
     // Calculate average rate based on day-of-week pricing from Layer 2
     let totalRate = 0;
     let nights = 0;
@@ -815,26 +823,29 @@ export class RatesService {
 
       // Apply day-specific pricing if available from Layer 2
       switch (dayOfWeek) {
-        case 0:
+        case 0: // Sunday
           dayRate = Number(ratePlanPricing.sundayPrice) || dayRate;
+          this.logger.log(`  Day ${currentDate.toDateString()}: Sunday = ${dayRate}`);
           break;
-        case 1:
+        case 1: // Monday
           dayRate = Number(ratePlanPricing.mondayPrice) || dayRate;
           break;
-        case 2:
+        case 2: // Tuesday
           dayRate = Number(ratePlanPricing.tuesdayPrice) || dayRate;
           break;
-        case 3:
+        case 3: // Wednesday
           dayRate = Number(ratePlanPricing.wednesdayPrice) || dayRate;
           break;
-        case 4:
+        case 4: // Thursday
           dayRate = Number(ratePlanPricing.thursdayPrice) || dayRate;
           break;
-        case 5:
+        case 5: // Friday
           dayRate = Number(ratePlanPricing.fridayPrice) || dayRate;
+          this.logger.log(`  Day ${currentDate.toDateString()}: Friday = ${dayRate}`);
           break;
-        case 6:
+        case 6: // Saturday
           dayRate = Number(ratePlanPricing.saturdayPrice) || dayRate;
+          this.logger.log(`  Day ${currentDate.toDateString()}: Saturday = ${dayRate}`);
           break;
       }
 
@@ -896,7 +907,7 @@ export class RatesService {
     const today = new Date();
     const daysUntilCheckIn = Math.ceil((checkInDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
     
-    // Apply dynamic pricing rules
+    // Apply dynamic pricing rules from database
     for (const rule of rules) {
       switch (rule.ruleType) {
         case 'occupancy':
@@ -915,6 +926,14 @@ export class RatesService {
             details.push(`Advance booking discount: ${rule.adjustmentValue}% (${daysUntilCheckIn} days in advance)`);
           }
           break;
+
+        case 'length-of-stay':
+          const losRule = rule.ruleConfig;
+          if (nights >= losRule.minNights && nights <= losRule.maxNights) {
+            lengthOfStayDiscount += Number(rule.adjustmentValue);
+            details.push(`Length of stay discount: ${rule.adjustmentValue}% (${nights} nights)`);
+          }
+          break;
           
         case 'last-minute':
           const lastMinuteRule = rule.ruleConfig;
@@ -926,13 +945,31 @@ export class RatesService {
       }
     }
     
-    // Apply length of stay discount
-    if (nights >= 7) {
-      lengthOfStayDiscount = -10; // 10% discount for weekly stays
-      details.push(`Length of stay discount: -10% (${nights} nights)`);
-    } else if (nights >= 3) {
-      lengthOfStayDiscount = -5; // 5% discount for 3+ nights
-      details.push(`Length of stay discount: -5% (${nights} nights)`);
+    // Apply hardcoded advance booking discount (if no DB rules exist)
+    // This ensures advance booking discounts work even without database configuration
+    if (advanceBookingDiscount === 0 && daysUntilCheckIn > 0) {
+      if (daysUntilCheckIn >= 30) {
+        advanceBookingDiscount = -20; // 20% discount for 30+ days
+        details.push(`Advance booking discount: -20% (${daysUntilCheckIn} days in advance)`);
+      } else if (daysUntilCheckIn >= 7) {
+        advanceBookingDiscount = -10; // 10% discount for 7-29 days
+        details.push(`Advance booking discount: -10% (${daysUntilCheckIn} days in advance)`);
+      }
+    }
+
+    // Apply hardcoded length of stay discount (fallback if no DB rules exist)
+    // This ensures LOS discounts work even without database configuration
+    if (lengthOfStayDiscount === 0) {
+      if (nights >= 11) {
+        lengthOfStayDiscount = -15; // 15% discount for 11+ nights
+        details.push(`Length of stay discount: -15% (${nights} nights)`);
+      } else if (nights >= 6) {
+        lengthOfStayDiscount = -10; // 10% discount for 6-10 nights
+        details.push(`Length of stay discount: -10% (${nights} nights)`);
+      } else if (nights >= 3) {
+        lengthOfStayDiscount = -5; // 5% discount for 3-5 nights
+        details.push(`Length of stay discount: -5% (${nights} nights)`);
+      }
     }
     
     return {

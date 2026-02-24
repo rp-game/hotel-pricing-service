@@ -19,7 +19,7 @@ export class DynamicPricingRule {
   roomTypeId: string;
 
   @Column({ type: 'varchar', length: 50 })
-  ruleType: 'occupancy' | 'last-minute' | 'advance-booking';
+  ruleType: 'occupancy' | 'last-minute' | 'advance-booking' | 'length-of-stay';
 
   @Column({ type: 'jsonb' })
   ruleConfig: any;
