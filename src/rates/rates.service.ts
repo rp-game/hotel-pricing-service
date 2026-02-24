@@ -393,7 +393,9 @@ export class RatesService {
       breakdown.promotionDiscount = promotionDiscount;
 
       // Apply seasonal adjustment first
+      this.logger.log(`Before seasonal adjustment: finalRate=${finalRate}, seasonalAdjustment=${seasonalAdjustment}`);
       finalRate += seasonalAdjustment;
+      this.logger.log(`After seasonal adjustment: finalRate=${finalRate}`);
 
       // Apply promotion discount
       finalRate += promotionDiscount; // Note: promotions are typically negative values
@@ -408,6 +410,7 @@ export class RatesService {
       // Apply length of stay discount
       if (adjustments.lengthOfStayDiscount !== 0) {
         const losAmount = (effectiveRate * adjustments.lengthOfStayDiscount) / 100;
+        this.logger.log(`Applying LOS discount: effectiveRate=${effectiveRate}, los%=${adjustments.lengthOfStayDiscount}, losAmount=${losAmount}`);
         finalRate += losAmount;
         breakdown.lengthOfStayDiscount = losAmount;
       }
@@ -415,6 +418,7 @@ export class RatesService {
       // Apply advance booking discount
       if (adjustments.advanceBookingDiscount !== 0) {
         const advanceAmount = (effectiveRate * adjustments.advanceBookingDiscount) / 100;
+        this.logger.log(`Applying advance discount: effectiveRate=${effectiveRate}, advance%=${adjustments.advanceBookingDiscount}, advanceAmount=${advanceAmount}`);
         finalRate += advanceAmount;
         breakdown.advanceBookingDiscount = advanceAmount;
       }
@@ -954,7 +958,13 @@ export class RatesService {
   ): Promise<number> {
     const checkInDate = new Date(checkIn);
     const checkOutDate = new Date(checkOut);
-    
+
+    this.logger.log(
+      `calculateSeasonalAdjustments: Searching for rates in range ${checkIn} to ${checkOut} ` +
+      `(dates: ${checkInDate.toISOString()} to ${checkOutDate.toISOString()}) ` +
+      `for room type ${roomTypeId} in hotel ${hotelId}`
+    );
+
     // Find applicable seasonal rates that overlap with the stay period
     const seasonalRates = await this.seasonalRateRepository
       .createQueryBuilder('seasonal')
@@ -966,7 +976,18 @@ export class RatesService {
       .andWhere('seasonal.endDate >= :checkIn', { checkIn: checkInDate })
       .orderBy('seasonal.adjustmentValue', 'DESC') // Apply highest adjustment first
       .getMany();
-    
+
+    this.logger.log(`calculateSeasonalAdjustments: Found ${seasonalRates.length} seasonal rates`);
+
+    if (seasonalRates.length > 0) {
+      seasonalRates.forEach(rate => {
+        this.logger.log(
+          `Seasonal rate: ${rate.seasonName} (${rate.startDate} to ${rate.endDate}), ` +
+          `adjustment: ${rate.adjustmentValue} (${rate.adjustmentType})`
+        );
+      });
+    }
+
     if (!seasonalRates.length) {
       return 0;
     }
