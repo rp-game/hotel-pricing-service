@@ -22,6 +22,7 @@ import { HourlyPricingModule } from './hourly-pricing/hourly-pricing.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import * as entities from './database/entities';
 import { SeedingModule } from './database/seeders/seeding.module';
+import { DbOperationsModule } from './database/db-operations.module';
 
 @Module({
   imports: [
@@ -59,6 +60,7 @@ import { SeedingModule } from './database/seeders/seeding.module';
     ChannelPricingModule,
     HourlyPricingModule,
     SeedingModule,
+    DbOperationsModule,
   ],
   controllers: [],
   providers: [],
