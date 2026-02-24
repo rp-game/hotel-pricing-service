@@ -409,7 +409,7 @@ export class RatesService {
         breakdown.occupancyAdjustment = occupancyAmount;
       }
 
-      // Apply discounts sequentially (compounding):
+      // Apply discounts sequentially (compounding): always combine BOTH when they both apply
       // 1. Apply advance booking discount first (if no seasonal adjustment)
       // 2. Then apply LOS discount to the remaining amount (if no seasonal adjustment)
       if (seasonalAdjustment === 0) {
