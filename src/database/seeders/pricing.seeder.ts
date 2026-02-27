@@ -3,6 +3,7 @@ import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import { BaseSeeder } from './base.seeder';
 import { RoomTypeBaseRate } from '../entities/room-type-base-rate.entity';
+import { RatePlan } from '../entities/rate-plan.entity';
 import { RatePlanPricing } from '../entities/rate-plan-pricing.entity';
 import { SeasonalRate } from '../entities/seasonal-rate.entity';
 import { Promotion } from '../entities/promotion.entity';
@@ -14,6 +15,8 @@ export class PricingSeeder extends BaseSeeder {
     @InjectDataSource() dataSource: DataSource,
     @InjectRepository(RoomTypeBaseRate)
     private readonly roomTypeBaseRateRepository: Repository<RoomTypeBaseRate>,
+    @InjectRepository(RatePlan)
+    private readonly ratePlanRepository: Repository<RatePlan>,
     @InjectRepository(RatePlanPricing)
     private readonly baseRateRepository: Repository<RatePlanPricing>,
     @InjectRepository(SeasonalRate)
@@ -25,10 +28,45 @@ export class PricingSeeder extends BaseSeeder {
   }
 
   async run(options?: any): Promise<void> {
+    await this.seedRatePlans(options);
     await this.seedRoomTypeBaseRates(options);
     await this.seedBaseRates(options);
     await this.seedSeasonalRates(options);
     await this.seedPromotions(options);
+  }
+
+  // Fixed seed ID for the default BAR rate plan
+  private readonly DEFAULT_RATE_PLAN_ID = '750e8400-e29b-41d4-a716-446655440001';
+
+  private async seedRatePlans(options?: any): Promise<void> {
+    this.logStart('Rate Plans');
+
+    const existingCount = await this.ratePlanRepository.count();
+    if (existingCount > 0 && !options?.reset) {
+      this.logSkip('Rate Plans', `${existingCount} records already exist`);
+      return;
+    }
+
+    if (options?.reset && existingCount > 0) {
+      await this.clearTable('rate_plans');
+    }
+
+    const grandChainId = '550e8400-e29b-41d4-a716-446655440001';
+
+    const ratePlans = [
+      {
+        id: this.DEFAULT_RATE_PLAN_ID,
+        tenantId: grandChainId,
+        hotelId: '550e8400-e29b-41d4-a716-446655440010', // Grand Hotel Hanoi
+        name: 'Best Available Rate',
+        type: 'BASE' as const,
+        description: 'Default BAR rate plan',
+        isActive: true,
+      },
+    ];
+
+    await this.ratePlanRepository.save(ratePlans);
+    this.logComplete('Rate Plans', ratePlans.length);
   }
 
   private async seedRoomTypeBaseRates(options?: any): Promise<void> {
@@ -275,7 +313,7 @@ export class PricingSeeder extends BaseSeeder {
     const grandChainId = '550e8400-e29b-41d4-a716-446655440001';
     const boutiqueChainId = '550e8400-e29b-41d4-a716-446655440002';
     const beachResortId = '550e8400-e29b-41d4-a716-446655440030';
-    const ratePlanId = 'de1c5287-35b1-4e12-82de-465c26d3c9be'; // Existing rate plan from DB
+    const ratePlanId = this.DEFAULT_RATE_PLAN_ID;
 
     const baseRates = [
       // Grand Hotel Hanoi (550e8400-e29b-41d4-a716-446655440010)

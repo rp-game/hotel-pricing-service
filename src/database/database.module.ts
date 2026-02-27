@@ -21,7 +21,7 @@ import { SnakeNamingStrategy } from './snake-naming.strategy';
         entities: Object.values(entities),
         migrations: ['dist/database/migrations/*.js'],
         migrationsRun: configService.get('NODE_ENV', 'development') === 'development',
-        synchronize: configService.get('NODE_ENV', 'development') !== 'production',
+        synchronize: false,
         logging: configService.get('NODE_ENV', 'development') !== 'production',
         namingStrategy: new SnakeNamingStrategy(),
       }),

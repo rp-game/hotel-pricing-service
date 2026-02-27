@@ -25,4 +25,17 @@ export class DbOperationsController {
     this.logger.log('Received migrate_and_seed message:', payload);
     return this.dbOperationsService.execute(DbOperation.MIGRATE_AND_SEED, payload);
   }
+
+  @MessagePattern('pricing-service.db.reset')
+  async handleReset(@Payload() payload: { operation: string }) {
+    this.logger.log('Received reset message:', payload);
+    return this.dbOperationsService.execute(DbOperation.RESET);
+  }
+
+  @MessagePattern('pricing-service.db.reset_and_seed')
+  async handleResetAndSeed(@Payload() payload: { operation: string; reset?: boolean }) {
+    this.logger.log('Received reset_and_seed message:', payload);
+    return this.dbOperationsService.execute(DbOperation.RESET_AND_SEED, payload);
+  }
+
 }
