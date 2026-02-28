@@ -2,9 +2,14 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between, MoreThanOrEqual, LessThanOrEqual } from 'typeorm';
 import { GetPromotionsDto } from './dto/get-promotions.dto';
-import { CreatePromotionDto } from './dto/create-promotion.dto';
-import { ValidatePromotionDto } from './dto/validate-promotion.dto';
 import { RateAdjustmentType } from 'src/common/enums/rate-adjustment-type.enum';
+import {
+  ValidatePromotionRequest,
+  ValidatePromotionResponse,
+  CreatePromotionRequest,
+  UpdatePromotionRequest,
+  PromotionDto,
+} from '@hotel/contracts/pricing';
 import { Promotion } from '../database/entities/promotion.entity';
 
 @Injectable()
@@ -15,6 +20,43 @@ export class PromotionsService {
     @InjectRepository(Promotion)
     private readonly promotionRepository: Repository<Promotion>,
   ) {}
+
+  private toPromotionDto(p: Promotion): PromotionDto {
+    const now = new Date();
+    let status: 'ACTIVE' | 'INACTIVE' | 'EXPIRED' | 'UPCOMING';
+    if (!p.isActive) status = 'INACTIVE';
+    else if (now > new Date(p.endDate)) status = 'EXPIRED';
+    else if (now < new Date(p.startDate)) status = 'UPCOMING';
+    else status = 'ACTIVE';
+
+    return {
+      id: p.id,
+      tenantId: p.tenantId,
+      hotelId: p.hotelId,
+      name: p.name,
+      code: p.code,
+      description: p.description,
+      startDate: p.startDate instanceof Date ? p.startDate.toISOString().split('T')[0] : p.startDate,
+      endDate: p.endDate instanceof Date ? p.endDate.toISOString().split('T')[0] : p.endDate,
+      discountType: p.discountType as 'PERCENTAGE' | 'FIXED',
+      discountValue: Number(p.discountValue),
+      applicableRoomTypes: p.applicableRoomTypes ?? undefined,
+      applicableChannels: p.applicableChannels ?? undefined,
+      minimumStay: p.minimumStay ?? undefined,
+      maximumStay: p.maximumStay ?? undefined,
+      minimumAdvanceBookingDays: p.minimumAdvanceBookingDays ?? undefined,
+      maximumAdvanceBookingDays: p.maximumAdvanceBookingDays ?? undefined,
+      blackoutDates: p.blackoutDates?.map(d => d instanceof Date ? d.toISOString().split('T')[0] : d) ?? undefined,
+      usageLimit: p.usageLimit ?? 0,
+      usageCount: p.usageCount ?? 0,
+      conditions: p.conditions ?? undefined,
+      isActive: p.isActive,
+      status,
+      createdAt: p.createdAt instanceof Date ? p.createdAt.toISOString() : p.createdAt,
+      updatedAt: p.updatedAt instanceof Date ? p.updatedAt.toISOString() : p.updatedAt,
+    };
+  }
+
 
   /**
    * Get available promotions based on criteria
@@ -198,218 +240,134 @@ export class PromotionsService {
   /**
    * Get promotion by ID
    */
-  async getPromotionById(id: string) {
+  async getPromotionById(id: string): Promise<PromotionDto> {
     this.logger.log(`Getting promotion by ID: ${id}`);
-    
-    const promotion = await this.promotionRepository.findOne({
-      where: { id, isActive: true },
-    });
+
+    const promotion = await this.promotionRepository.findOne({ where: { id } });
 
     if (!promotion) {
       throw new NotFoundException(`Promotion with ID ${id} not found`);
     }
 
-    return {
-      id: promotion.id,
-      tenantId: promotion.tenantId,
-      hotelId: promotion.hotelId,
-      code: promotion.code,
-      name: promotion.name,
-      description: promotion.description,
-      discountType: promotion.discountType,
-      discountValue: Number(promotion.discountValue),
-      validFrom: promotion.startDate.toISOString().split('T')[0],
-      validTo: promotion.endDate.toISOString().split('T')[0],
-      minStay: promotion.minimumStay,
-      maxStay: promotion.maximumStay,
-      advanceBookingDays: promotion.minimumAdvanceBookingDays,
-      roomTypeIds: promotion.applicableRoomTypes,
-      maxUses: promotion.usageLimit,
-      currentUses: promotion.usageCount,
-      isActive: promotion.isActive,
-      createdAt: promotion.createdAt.toISOString(),
-      updatedAt: promotion.updatedAt.toISOString(),
-    };
+    return this.toPromotionDto(promotion);
   }
 
   /**
    * Get promotion by code
    */
-  async getPromotionByCode(tenantId: string, hotelId: string, code: string) {
+  async getPromotionByCode(tenantId: string, hotelId: string, code: string): Promise<Promotion> {
     this.logger.log(`Getting promotion by code: ${code} for tenant ${tenantId}, hotel ${hotelId}`);
-    
+
     const promotion = await this.promotionRepository.findOne({
-      where: { 
-        tenantId, 
-        hotelId, 
-        code: code.toUpperCase(), 
-        isActive: true 
-      },
+      where: { tenantId, hotelId, code: code.toUpperCase(), isActive: true },
     });
 
     if (!promotion) {
       throw new NotFoundException(`Promotion with code '${code}' not found`);
     }
 
-    // Check if promotion is still valid
     const now = new Date();
-    if (now < promotion.startDate || now > promotion.endDate) {
+    if (now < new Date(promotion.startDate) || now > new Date(promotion.endDate)) {
       throw new Error(`Promotion '${code}' is not currently valid`);
     }
 
-    // Check usage limits
     if (promotion.usageLimit && promotion.usageCount >= promotion.usageLimit) {
       throw new Error(`Promotion '${code}' has reached its usage limit`);
     }
 
-    return {
-      id: promotion.id,
-      tenantId: promotion.tenantId,
-      hotelId: promotion.hotelId,
-      code: promotion.code,
-      name: promotion.name,
-      description: promotion.description,
-      discountType: promotion.discountType,
-      discountValue: Number(promotion.discountValue),
-      validFrom: promotion.startDate.toISOString().split('T')[0],
-      validTo: promotion.endDate.toISOString().split('T')[0],
-      minStay: promotion.minimumStay,
-      maxStay: promotion.maximumStay,
-      advanceBookingDays: promotion.minimumAdvanceBookingDays,
-      roomTypeIds: promotion.applicableRoomTypes,
-      maxUses: promotion.usageLimit,
-      currentUses: promotion.usageCount,
-    };
+    return promotion;
   }
 
   /**
    * Create a new promotion
    */
-  async createPromotion(createPromotionDto: CreatePromotionDto) {
-    this.logger.log(`Creating promotion: ${JSON.stringify(createPromotionDto)}`);
-    
-    // Check if promotion code already exists
+  async createPromotion(req: CreatePromotionRequest): Promise<PromotionDto> {
+    this.logger.log(`Creating promotion: ${JSON.stringify(req)}`);
+
     const existingPromotion = await this.promotionRepository.findOne({
-      where: {
-        tenantId: createPromotionDto.tenantId,
-        hotelId: createPromotionDto.hotelId,
-        code: createPromotionDto.code.toUpperCase(),
-        isActive: true,
-      },
+      where: { tenantId: req.tenantId, hotelId: req.hotelId, code: req.code.toUpperCase(), isActive: true },
     });
 
     if (existingPromotion) {
-      throw new Error(`Promotion with code '${createPromotionDto.code}' already exists`);
+      throw new Error(`Promotion with code '${req.code}' already exists`);
     }
 
     const promotion = this.promotionRepository.create({
-      tenantId: createPromotionDto.tenantId,
-      hotelId: createPromotionDto.hotelId,
-      name: createPromotionDto.name,
-      description: createPromotionDto.description,
-      code: createPromotionDto.code.toUpperCase(),
-      startDate: new Date(createPromotionDto.startDate),
-      endDate: new Date(createPromotionDto.endDate),
-      discountType: createPromotionDto.discountType,
-      discountValue: createPromotionDto.discountValue,
-      minimumStay: createPromotionDto.minimumStay,
-      maximumStay: createPromotionDto.maximumStay,
-      minimumAdvanceBookingDays: createPromotionDto.minimumAdvanceBookingDays,
-      maximumAdvanceBookingDays: createPromotionDto.maximumAdvanceBookingDays,
-      applicableRoomTypes: createPromotionDto.applicableRoomTypes,
-      usageLimit: createPromotionDto.usageLimit,
+      tenantId: req.tenantId,
+      hotelId: req.hotelId,
+      name: req.name,
+      description: req.description,
+      code: req.code.toUpperCase(),
+      startDate: new Date(req.startDate),
+      endDate: new Date(req.endDate),
+      discountType: req.discountType as RateAdjustmentType,
+      discountValue: req.discountValue,
+      minimumStay: req.minimumStay,
+      maximumStay: req.maximumStay,
+      minimumAdvanceBookingDays: req.minimumAdvanceBookingDays,
+      maximumAdvanceBookingDays: req.maximumAdvanceBookingDays,
+      applicableRoomTypes: req.applicableRoomTypes,
+      usageLimit: req.usageLimit,
       usageCount: 0,
       isActive: true,
     });
 
-    const savedPromotion = await this.promotionRepository.save(promotion) as Promotion;
-
-    return {
-      id: savedPromotion.id,
-      tenantId: savedPromotion.tenantId,
-      hotelId: savedPromotion.hotelId,
-      code: savedPromotion.code,
-      name: savedPromotion.name,
-      description: savedPromotion.description,
-      discountType: savedPromotion.discountType,
-      discountValue: Number(savedPromotion.discountValue),
-      validFrom: savedPromotion.startDate.toISOString().split('T')[0],
-      validTo: savedPromotion.endDate.toISOString().split('T')[0],
-      minStay: savedPromotion.minimumStay,
-      maxStay: savedPromotion.maximumStay,
-      advanceBookingDays: savedPromotion.minimumAdvanceBookingDays,
-      roomTypeIds: savedPromotion.applicableRoomTypes,
-      maxUses: savedPromotion.usageLimit,
-      currentUses: savedPromotion.usageCount,
-      isActive: savedPromotion.isActive,
-      createdAt: savedPromotion.createdAt.toISOString(),
-    };
+    const saved = await this.promotionRepository.save(promotion);
+    return this.toPromotionDto(saved);
   }
 
   /**
    * Validate a promotion for a specific booking
    */
-  async validatePromotion(validatePromotionDto: ValidatePromotionDto) {
-    this.logger.log(`Validating promotion: ${JSON.stringify(validatePromotionDto)}`);
-    
-    const promotion = await this.getPromotionByCode(
-      validatePromotionDto.tenantId,
-      validatePromotionDto.hotelId,
-      validatePromotionDto.promoCode
-    );
+  async validatePromotion(req: ValidatePromotionRequest): Promise<ValidatePromotionResponse> {
+    this.logger.log(`Validating promotion: ${JSON.stringify(req)}`);
 
-    const checkInDate = new Date(validatePromotionDto.checkIn);
-    const checkOutDate = new Date(validatePromotionDto.checkOut);
+    const promotion = await this.getPromotionByCode(req.tenantId, req.hotelId, req.promotionCode);
+
+    const checkInDate = new Date(req.checkIn);
+    const checkOutDate = new Date(req.checkOut);
     const stayLength = Math.ceil((checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24));
 
-    // Validate stay length
-    if (promotion.minStay && stayLength < promotion.minStay) {
-      throw new Error(`Promotion '${validatePromotionDto.promoCode}' requires minimum ${promotion.minStay} nights`);
+    if (promotion.minimumStay && stayLength < promotion.minimumStay) {
+      throw new Error(`Promotion '${req.promotionCode}' requires minimum ${promotion.minimumStay} nights`);
     }
 
-    if (promotion.maxStay && stayLength > promotion.maxStay) {
-      throw new Error(`Promotion '${validatePromotionDto.promoCode}' allows maximum ${promotion.maxStay} nights`);
+    if (promotion.maximumStay && stayLength > promotion.maximumStay) {
+      throw new Error(`Promotion '${req.promotionCode}' allows maximum ${promotion.maximumStay} nights`);
     }
 
-    // Validate advance booking
-    if (promotion.advanceBookingDays) {
+    if (promotion.minimumAdvanceBookingDays) {
       const daysDifference = Math.ceil((checkInDate.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24));
-      if (daysDifference < promotion.advanceBookingDays) {
-        throw new Error(`Promotion '${validatePromotionDto.promoCode}' requires booking ${promotion.advanceBookingDays} days in advance`);
+      if (daysDifference < promotion.minimumAdvanceBookingDays) {
+        throw new Error(`Promotion '${req.promotionCode}' requires booking ${promotion.minimumAdvanceBookingDays} days in advance`);
       }
     }
 
-    // Validate room type
-    if (promotion.roomTypeIds && promotion.roomTypeIds.length > 0) {
-      if (!validatePromotionDto.roomTypeId || !promotion.roomTypeIds.includes(validatePromotionDto.roomTypeId)) {
-        throw new Error(`Promotion '${validatePromotionDto.promoCode}' is not valid for the selected room type`);
+    if (promotion.applicableRoomTypes && promotion.applicableRoomTypes.length > 0) {
+      if (!req.roomTypeId || !promotion.applicableRoomTypes.includes(req.roomTypeId)) {
+        throw new Error(`Promotion '${req.promotionCode}' is not valid for the selected room type`);
       }
     }
 
-    // Calculate discount amount
-    let discountAmount = 0;
-    const originalAmount = validatePromotionDto.amount;
+    let applicableAmount = 0;
+    const originalAmount = req.bookingAmount;
 
     if (promotion.discountType === RateAdjustmentType.PERCENTAGE) {
-      discountAmount = (originalAmount * Number(promotion.discountValue)) / 100;
+      applicableAmount = (originalAmount * Number(promotion.discountValue)) / 100;
     } else if (promotion.discountType === RateAdjustmentType.FIXED) {
-      discountAmount = Number(promotion.discountValue);
+      applicableAmount = Number(promotion.discountValue);
     }
 
-    // Ensure discount doesn't exceed original amount
-    discountAmount = Math.min(discountAmount, originalAmount);
+    applicableAmount = Math.min(applicableAmount, originalAmount);
 
     return {
       isValid: true,
-      promotion: {
-        id: promotion.id,
-        code: promotion.code,
-        name: promotion.name,
-        discountType: promotion.discountType,
-        discountValue: Number(promotion.discountValue),
-      },
-      discountAmount,
-      finalAmount: originalAmount - discountAmount,
+      promotionId: promotion.id,
+      promoCode: promotion.code,
+      discountType: promotion.discountType as 'PERCENTAGE' | 'FIXED',
+      discountValue: Number(promotion.discountValue),
+      applicableAmount,
+      finalAmount: originalAmount - applicableAmount,
       message: `Promotion '${promotion.code}' applied successfully`,
     };
   }
@@ -449,54 +407,23 @@ export class PromotionsService {
   /**
    * Update a promotion
    */
-  async updatePromotion(id: string, updatePromotionDto: Partial<CreatePromotionDto>) {
-    this.logger.log(`Updating promotion ${id}: ${JSON.stringify(updatePromotionDto)}`);
-    
-    const promotion = await this.promotionRepository.findOne({
-      where: { id },
-    });
+  async updatePromotion(id: string, req: Partial<UpdatePromotionRequest>): Promise<PromotionDto> {
+    this.logger.log(`Updating promotion ${id}: ${JSON.stringify(req)}`);
+
+    const promotion = await this.promotionRepository.findOne({ where: { id } });
 
     if (!promotion) {
       throw new NotFoundException(`Promotion with ID ${id} not found`);
     }
 
-    // Update fields
-    Object.assign(promotion, updatePromotionDto);
-    
-    if (updatePromotionDto.startDate) {
-      promotion.startDate = new Date(updatePromotionDto.startDate);
-    }
-    
-    if (updatePromotionDto.endDate) {
-      promotion.endDate = new Date(updatePromotionDto.endDate);
-    }
+    Object.assign(promotion, req);
 
-    if (updatePromotionDto.code) {
-      promotion.code = updatePromotionDto.code.toUpperCase();
-    }
+    if (req.startDate) promotion.startDate = new Date(req.startDate);
+    if (req.endDate) promotion.endDate = new Date(req.endDate);
+    if (req.code) promotion.code = req.code.toUpperCase();
 
-    const savedPromotion = await this.promotionRepository.save(promotion);
-
-    return {
-      id: savedPromotion.id,
-      tenantId: savedPromotion.tenantId,
-      hotelId: savedPromotion.hotelId,
-      code: savedPromotion.code,
-      name: savedPromotion.name,
-      description: savedPromotion.description,
-      discountType: savedPromotion.discountType,
-      discountValue: Number(savedPromotion.discountValue),
-      validFrom: savedPromotion.startDate.toISOString().split('T')[0],
-      validTo: savedPromotion.endDate.toISOString().split('T')[0],
-      minStay: savedPromotion.minimumStay,
-      maxStay: savedPromotion.maximumStay,
-      advanceBookingDays: savedPromotion.minimumAdvanceBookingDays,
-      roomTypeIds: savedPromotion.applicableRoomTypes,
-      maxUses: savedPromotion.usageLimit,
-      currentUses: savedPromotion.usageCount,
-      isActive: savedPromotion.isActive,
-      updatedAt: savedPromotion.updatedAt.toISOString(),
-    };
+    const saved = await this.promotionRepository.save(promotion);
+    return this.toPromotionDto(saved);
   }
 
   /**
