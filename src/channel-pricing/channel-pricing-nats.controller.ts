@@ -42,7 +42,7 @@ export class ChannelPricingNatsController {
 
       const mappings = await this.service.getByRatePlan(data.ratePlanId, data.tenantId);
 
-      return NatsResponseHelper.success({ data: mapChannelRateMappingsToContract(mappings) });
+      return NatsResponseHelper.success(mapChannelRateMappingsToContract(mappings));
     } catch (error) {
       this.logger.error(`NATS: Error getting channel mappings: ${error.message}`);
       return NatsResponseHelper.fromError(error);
