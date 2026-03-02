@@ -60,6 +60,9 @@ export class RatePlanService {
       derivationType: dto.derivationType,
       derivationValue: dto.derivationValue,
       description: dto.description,
+      cancellationPolicy: (dto.cancellationPolicy as RatePlan['cancellationPolicy']) ?? null,
+      mealPlan: (dto.mealPlan as RatePlan['mealPlan']) ?? null,
+      paymentType: (dto.paymentType as RatePlan['paymentType']) ?? null,
       isActive: true,
     });
 
@@ -107,6 +110,10 @@ export class RatePlanService {
     if (dto.name !== undefined) ratePlan.name = dto.name;
     if (dto.description !== undefined) ratePlan.description = dto.description;
     if (dto.isActive !== undefined) ratePlan.isActive = dto.isActive;
+    const extra = dto as Record<string, unknown>;
+    if ('cancellationPolicy' in extra) ratePlan.cancellationPolicy = (extra.cancellationPolicy as RatePlan['cancellationPolicy']) ?? null;
+    if ('mealPlan' in extra) ratePlan.mealPlan = (extra.mealPlan as RatePlan['mealPlan']) ?? null;
+    if ('paymentType' in extra) ratePlan.paymentType = (extra.paymentType as RatePlan['paymentType']) ?? null;
 
     const updated = await this.ratePlanRepository.save(ratePlan);
     this.logger.log(`Rate plan updated: ${id}`);

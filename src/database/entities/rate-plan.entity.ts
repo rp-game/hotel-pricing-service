@@ -97,6 +97,20 @@ export class RatePlan {
   @Column({ type: 'text', nullable: true })
   description?: string;
 
+  @Column({ type: 'jsonb', nullable: true })
+  cancellationPolicy: {
+    type: 'FREE_CANCELLATION' | 'PARTIAL_REFUND' | 'NON_REFUNDABLE';
+    deadlineHours?: number;
+    penaltyPercent?: number;
+    description?: string;
+  } | null;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  mealPlan: 'ROOM_ONLY' | 'BREAKFAST' | 'HALF_BOARD' | 'FULL_BOARD' | 'ALL_INCLUSIVE' | null;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  paymentType: 'PAY_NOW' | 'PAY_AT_HOTEL' | 'DEPOSIT_REQUIRED' | null;
+
   @Column({ default: true })
   isActive: boolean;
 

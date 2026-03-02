@@ -53,19 +53,44 @@ export class PricingSeeder extends BaseSeeder {
 
     const grandChainId = '550e8400-e29b-41d4-a716-446655440001';
 
-    const ratePlans = [
+    const ratePlans: Partial<import('../entities/rate-plan.entity').RatePlan>[] = [
       {
         id: this.DEFAULT_RATE_PLAN_ID,
         tenantId: grandChainId,
         hotelId: '550e8400-e29b-41d4-a716-446655440010', // Grand Hotel Hanoi
         name: 'Best Available Rate',
-        type: 'BASE' as const,
+        type: 'BASE',
         description: 'Default BAR rate plan',
+        cancellationPolicy: {
+          type: 'FREE_CANCELLATION',
+          deadlineHours: 24,
+          description: 'Free cancellation up to 24h before check-in',
+        },
+        mealPlan: 'ROOM_ONLY',
+        paymentType: 'PAY_AT_HOTEL',
+        isActive: true,
+      },
+      {
+        id: '750e8400-e29b-41d4-a716-446655440002',
+        tenantId: grandChainId,
+        hotelId: '550e8400-e29b-41d4-a716-446655440010',
+        name: 'Non-refundable Rate',
+        type: 'DERIVED',
+        parentRatePlanId: this.DEFAULT_RATE_PLAN_ID,
+        derivationType: 'PERCENTAGE',
+        derivationValue: -10,
+        description: 'Non-refundable rate with 10% discount',
+        cancellationPolicy: {
+          type: 'NON_REFUNDABLE',
+          description: 'Không hoàn tiền sau khi đặt',
+        },
+        mealPlan: 'BREAKFAST',
+        paymentType: 'PAY_NOW',
         isActive: true,
       },
     ];
 
-    await this.ratePlanRepository.save(ratePlans);
+    await this.ratePlanRepository.save(ratePlans as any[]);
     this.logComplete('Rate Plans', ratePlans.length);
   }
 
