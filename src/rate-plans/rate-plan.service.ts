@@ -63,6 +63,7 @@ export class RatePlanService {
       cancellationPolicy: (dto.cancellationPolicy as RatePlan['cancellationPolicy']) ?? null,
       mealPlan: (dto.mealPlan as RatePlan['mealPlan']) ?? null,
       paymentType: (dto.paymentType as RatePlan['paymentType']) ?? null,
+      depositPercent: dto.depositPercent ?? null,
       isActive: true,
     });
 
@@ -114,6 +115,7 @@ export class RatePlanService {
     if ('cancellationPolicy' in extra) ratePlan.cancellationPolicy = (extra.cancellationPolicy as RatePlan['cancellationPolicy']) ?? null;
     if ('mealPlan' in extra) ratePlan.mealPlan = (extra.mealPlan as RatePlan['mealPlan']) ?? null;
     if ('paymentType' in extra) ratePlan.paymentType = (extra.paymentType as RatePlan['paymentType']) ?? null;
+    if ('depositPercent' in extra) ratePlan.depositPercent = (extra.depositPercent as number) ?? null;
 
     const updated = await this.ratePlanRepository.save(ratePlan);
     this.logger.log(`Rate plan updated: ${id}`);

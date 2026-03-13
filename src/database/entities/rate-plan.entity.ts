@@ -111,6 +111,9 @@ export class RatePlan {
   @Column({ type: 'varchar', length: 50, nullable: true })
   paymentType: 'PAY_NOW' | 'PAY_AT_HOTEL' | 'DEPOSIT_REQUIRED' | null;
 
+  @Column({ type: 'int', nullable: true })
+  depositPercent: number | null;
+
   @Column({ default: true })
   isActive: boolean;
 

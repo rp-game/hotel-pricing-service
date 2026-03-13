@@ -8,6 +8,7 @@ import { UpdateRateDto } from './dto/update-rate.dto';
 import { SyncRatesDto } from './dto/sync-rates.dto';
 import { CreateRateDto, RateStatus } from './dto/create-rate.dto';
 import { mapRatePlanPricingToRate, mapRatePlanPricingsToRates } from '../common/contract-type-converters';
+import { calculateTax } from '@hotel/contracts/pricing';
 import {
   Rate,
   DynamicRateCalculation,
@@ -428,17 +429,22 @@ export class RatesNatsController {
         baseRate: result.baseRate,
         calculatedRate: result.dynamicRate,
         currency: 'VND',
-        breakdown: {
-          baseAmount: result.baseRate,
-          seasonalAdjustment: result.adjustments?.seasonal ?? 0,
-          occupancyAdjustment: result.adjustments?.occupancy ?? 0,
-          lengthOfStayDiscount: result.adjustments?.lengthOfStay ?? 0,
-          promotionDiscount: result.adjustments?.promotion ?? 0,
-          yieldAdjustment: result.adjustments?.demand ?? 0,
-          advanceBookingDiscount: 0,
-          lastMinuteDiscount: 0,
-          taxes: 0,
-        },
+        breakdown: (() => {
+          const taxResult = calculateTax(result.dynamicRate, (payload as any).taxConfiguration);
+          return {
+            baseAmount: result.baseRate,
+            seasonalAdjustment: result.adjustments?.seasonal ?? 0,
+            occupancyAdjustment: result.adjustments?.occupancy ?? 0,
+            lengthOfStayDiscount: result.adjustments?.lengthOfStay ?? 0,
+            promotionDiscount: result.adjustments?.promotion ?? 0,
+            yieldAdjustment: result.adjustments?.demand ?? 0,
+            advanceBookingDiscount: 0,
+            lastMinuteDiscount: 0,
+            taxes: taxResult.totalTax,
+            taxBreakdown: { serviceCharge: taxResult.serviceCharge, vat: taxResult.vat },
+            grossAmount: taxResult.grossAmount,
+          };
+        })(),
         adjustmentDetails: result.confidence ? [`Confidence: ${result.confidence}`] : [],
       };
       return NatsResponseHelper.success({ data: calculation });

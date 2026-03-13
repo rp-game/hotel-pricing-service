@@ -24,6 +24,7 @@ export class RatePlanMapper {
       cancellationPolicy: entity.cancellationPolicy ?? undefined,
       mealPlan: entity.mealPlan ?? undefined,
       paymentType: entity.paymentType ?? undefined,
+      depositPercent: entity.depositPercent ?? undefined,
       isActive: entity.isActive,
       createdAt: entity.createdAt.toISOString(),
       updatedAt: entity.updatedAt.toISOString(),

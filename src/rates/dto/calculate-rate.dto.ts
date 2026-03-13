@@ -68,4 +68,11 @@ export class CalculateRateDto {
   @Matches(/^([0-1][0-9]|2[0-3]):00$/, { message: 'End time must be in HH:00 format' })
   @ValidateIf((o) => o.bookingType === 'HOURLY')
   endTime?: string;
+
+  @ApiPropertyOptional({ description: 'Hotel tax configuration (passed by caller)', example: { vatRate: 8, serviceChargeRate: 5 } })
+  @IsOptional()
+  taxConfiguration?: {
+    vatRate: number;
+    serviceChargeRate: number;
+  };
 }

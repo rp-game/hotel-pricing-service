@@ -9,7 +9,7 @@ import { UpdateRateDto } from './dto/update-rate.dto';
 import { SyncRatesDto } from './dto/sync-rates.dto';
 import { CreateRateDto } from './dto/create-rate.dto';
 import { GetRatesResponse, BulkCreateRatesRequest } from '@hotel/contracts/pricing/nats';
-import { DynamicRateCalculation } from '@hotel/contracts/pricing';
+import { DynamicRateCalculation, calculateTax } from '@hotel/contracts/pricing';
 import { BulkRateDto } from './dto/bulk-rate.dto';
 import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
 import { SeasonalRate } from '../database/entities/seasonal-rate.entity';
@@ -294,6 +294,8 @@ export class RatesService {
       advanceBookingDiscount: 0,
       lastMinuteDiscount: 0,
       taxes: 0,
+      taxBreakdown: undefined as { serviceCharge: { rate: number; amount: number }; vat: { rate: number; amount: number } } | undefined,
+      grossAmount: 0,
     };
     let adjustmentDetails: string[] = [];
 
@@ -329,6 +331,8 @@ export class RatesService {
             advanceBookingDiscount: 0,
             lastMinuteDiscount: 0,
             taxes: 0,
+            taxBreakdown: undefined,
+            grossAmount: 0,
           };
           adjustmentDetails = [
             `Tiered blocks: ${calculation.breakdown.blocks.map(b => `${b.blockName} = ${b.charge} VND`).join(', ')}`,
@@ -448,6 +452,15 @@ export class RatesService {
 
     // Round to 2 decimal places
     finalRate = Math.round(finalRate * 100) / 100;
+
+    // Calculate tax using hotel's tax configuration
+    const taxResult = calculateTax(finalRate, calculateRateDto.taxConfiguration);
+    breakdown.taxes = taxResult.totalTax;
+    breakdown.taxBreakdown = {
+      serviceCharge: taxResult.serviceCharge,
+      vat: taxResult.vat,
+    };
+    breakdown.grossAmount = taxResult.grossAmount;
 
     return {
       tenantId,
