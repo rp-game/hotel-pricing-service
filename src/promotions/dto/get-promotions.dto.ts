@@ -7,10 +7,15 @@ export class GetPromotionsDto {
   @IsNotEmpty()
   tenantId: string;
 
-  @ApiProperty({ description: 'Hotel ID', example: '123e4567-e89b-12d3-a456-426614174001' })
+  @ApiPropertyOptional({ description: 'Hotel ID — omit for chain-level queries', example: '123e4567-e89b-12d3-a456-426614174001' })
+  @IsOptional()
   @IsUUID()
-  @IsNotEmpty()
-  hotelId: string;
+  hotelId?: string;
+
+  @ApiPropertyOptional({ description: 'Chain tenant ID — includes chain promotions in hotel view', example: '123e4567-e89b-12d3-a456-426614174099' })
+  @IsOptional()
+  @IsUUID()
+  chainId?: string;
 
   @ApiPropertyOptional({ description: 'Room type ID', example: '123e4567-e89b-12d3-a456-426614174002' })
   @IsOptional()

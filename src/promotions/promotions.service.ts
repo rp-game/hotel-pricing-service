@@ -1,6 +1,6 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Between, MoreThanOrEqual, LessThanOrEqual } from 'typeorm';
+import { Repository, IsNull, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
 import { GetPromotionsDto } from './dto/get-promotions.dto';
 import { RateAdjustmentType } from 'src/common/enums/rate-adjustment-type.enum';
 import {
@@ -11,6 +11,7 @@ import {
   PromotionDto,
 } from '@hotel/contracts/pricing';
 import { Promotion } from '../database/entities/promotion.entity';
+import { PromotionScope } from '../common/enums/promotion-scope.enum';
 
 @Injectable()
 export class PromotionsService {
@@ -21,7 +22,7 @@ export class PromotionsService {
     private readonly promotionRepository: Repository<Promotion>,
   ) {}
 
-  private toPromotionDto(p: Promotion): PromotionDto {
+  private toPromotionDto(p: Promotion, isChainPromotion = false): PromotionDto {
     const now = new Date();
     let status: 'ACTIVE' | 'INACTIVE' | 'EXPIRED' | 'UPCOMING';
     if (!p.isActive) status = 'INACTIVE';
@@ -33,6 +34,8 @@ export class PromotionsService {
       id: p.id,
       tenantId: p.tenantId,
       hotelId: p.hotelId,
+      promotionScope: p.promotionScope as 'HOTEL' | 'CHAIN',
+      isChainPromotion,
       name: p.name,
       code: p.code,
       description: p.description,
@@ -57,244 +60,186 @@ export class PromotionsService {
     };
   }
 
-
   /**
-   * Get available promotions based on criteria
+   * Get promotions with pagination.
+   *
+   * Scoping rules:
+   * - Chain admin (hotelId = undefined): returns CHAIN scope promotions for this tenantId
+   * - Hotel admin (hotelId set): returns HOTEL scope promos for this hotel
+   *   + CHAIN scope promos from the chain (if chainId provided), marked isChainPromotion=true
    */
-  async getPromotions(getPromotionsDto: GetPromotionsDto) {
-    this.logger.log(`Getting promotions with criteria: ${JSON.stringify(getPromotionsDto)}`);
-    
-    const whereConditions: any = {
-      tenantId: getPromotionsDto.tenantId,
-      hotelId: getPromotionsDto.hotelId,
-      isActive: true,
-    };
+  async getPromotionsPaginated(dto: GetPromotionsDto & { page?: number; limit?: number }) {
+    this.logger.log(`Getting promotions paginated: tenantId=${dto.tenantId} hotelId=${dto.hotelId} chainId=${dto.chainId}`);
 
-    // Filter by date range if provided
-    if (getPromotionsDto.checkIn) {
-      const checkInDate = new Date(getPromotionsDto.checkIn);
-      whereConditions.startDate = LessThanOrEqual(checkInDate);
-      whereConditions.endDate = MoreThanOrEqual(checkInDate);
-    }
-
-    const promotions = await this.promotionRepository.find({
-      where: whereConditions,
-      order: { startDate: 'DESC', discountValue: 'DESC' },
-    });
-
-    // Ensure promotions is an array
-    const promotionsArray = Array.isArray(promotions) ? promotions : [];
-
-    // Filter by room type if specified
-    let filteredPromotions = promotionsArray;
-    if (getPromotionsDto.roomTypeId) {
-      filteredPromotions = promotionsArray.filter(promo => 
-        !promo.applicableRoomTypes || 
-        promo.applicableRoomTypes.length === 0 || 
-        promo.applicableRoomTypes.includes(getPromotionsDto.roomTypeId)
-      );
-    }
-
-    return {
-      tenantId: getPromotionsDto.tenantId,
-      hotelId: getPromotionsDto.hotelId,
-      promotions: filteredPromotions.map(promo => ({
-        id: promo.id,
-        code: promo.code,
-        name: promo.name,
-        description: promo.description,
-        discountType: promo.discountType,
-        discountValue: Number(promo.discountValue),
-        validFrom: promo.startDate instanceof Date ? promo.startDate.toISOString().split('T')[0] : promo.startDate,
-        validTo: promo.endDate instanceof Date ? promo.endDate.toISOString().split('T')[0] : promo.endDate,
-        minStay: promo.minimumStay,
-        maxStay: promo.maximumStay,
-        advanceBookingDays: promo.minimumAdvanceBookingDays,
-        roomTypeIds: promo.applicableRoomTypes,
-        maxUses: promo.usageLimit,
-        currentUses: promo.usageCount,
-        isActive: promo.isActive,
-        createdAt: promo.createdAt instanceof Date ? promo.createdAt.toISOString() : promo.createdAt,
-      })),
-    };
-  }
-
-  /**
-   * Get available promotions with pagination (for NATS handler)
-   */
-  async getPromotionsPaginated(getPromotionsDto: GetPromotionsDto & { page?: number; limit?: number }) {
-    this.logger.log(`Getting promotions with pagination: ${JSON.stringify(getPromotionsDto)}`);
-    
-    const { page = 1, limit = 10, ...filters } = getPromotionsDto;
+    const { page = 1, limit = 10, ...filters } = dto;
     const skip = (page - 1) * limit;
 
-    const whereConditions: any = {
-      tenantId: filters.tenantId,
-      hotelId: filters.hotelId,
+    const buildWhere = (tenantId: string, hotelId: string | null) => {
+      const where: any = { tenantId, hotelId: hotelId === null ? IsNull() : hotelId };
+      if (filters.isActive !== undefined) where.isActive = filters.isActive;
+      if (filters.discountType) where.discountType = filters.discountType;
+      if (filters.checkIn) {
+        const d = new Date(filters.checkIn);
+        where.startDate = LessThanOrEqual(d);
+        where.endDate = MoreThanOrEqual(d);
+      }
+      return where;
     };
 
-    // Filter by active status if specified, otherwise return all
-    if (filters.isActive !== undefined && filters.isActive !== null) {
-      whereConditions.isActive = filters.isActive;
-    }
+    // Build queries based on caller context
+    const isChainAdmin = !filters.hotelId;
 
-    // Filter by discount type if specified
-    if (filters.discountType) {
-      whereConditions.discountType = filters.discountType;
-    }
+    let promotions: Promotion[] = [];
+    let total = 0;
 
-    // Filter by date range if provided
-    if (filters.checkIn) {
-      const checkInDate = new Date(filters.checkIn);
-      whereConditions.startDate = LessThanOrEqual(checkInDate);
-      whereConditions.endDate = MoreThanOrEqual(checkInDate);
-    }
+    if (isChainAdmin) {
+      // Chain admin: only sees CHAIN scope promos of their own tenantId
+      const [rows, count] = await this.promotionRepository.findAndCount({
+        where: buildWhere(filters.tenantId, null),
+        order: { startDate: 'DESC', discountValue: 'DESC' },
+        skip,
+        take: limit,
+      });
+      promotions = rows;
+      total = count;
+    } else {
+      // Hotel admin: hotel promos + chain promos (if chainId given)
+      const hotelWhere = buildWhere(filters.tenantId, filters.hotelId);
+      const hotelPromos = await this.promotionRepository.find({
+        where: hotelWhere,
+        order: { startDate: 'DESC', discountValue: 'DESC' },
+      });
 
-    // Get promotions with pagination
-    let [promotions, total] = await this.promotionRepository.findAndCount({
-      where: whereConditions,
-      order: { startDate: 'DESC', discountValue: 'DESC' },
-      skip,
-      take: limit,
-    });
-
-    // Filter by search term (name or code) if provided
-    if (filters.search) {
-      const searchTerm = filters.search.toLowerCase();
-      promotions = promotions.filter(promo =>
-        promo.name.toLowerCase().includes(searchTerm) ||
-        promo.code.toLowerCase().includes(searchTerm)
-      );
-      // Update total count after search filter
-      total = promotions.length;
-      // Apply pagination to filtered results
-      promotions = promotions.slice(skip, skip + limit);
-    }
-
-    // Filter by room type if specified
-    let filteredPromotions = promotions;
-    if (filters.roomTypeId) {
-      filteredPromotions = promotions.filter(promo => 
-        !promo.applicableRoomTypes || 
-        promo.applicableRoomTypes.length === 0 || 
-        promo.applicableRoomTypes.includes(filters.roomTypeId)
-      );
-    }
-
-    const promotionsList = filteredPromotions.map(promo => {
-      const now = new Date();
-      const startDate = promo.startDate instanceof Date ? promo.startDate : new Date(promo.startDate);
-      const endDate = promo.endDate instanceof Date ? promo.endDate : new Date(promo.endDate);
-
-      // Compute status based on isActive and dates
-      let status: 'ACTIVE' | 'INACTIVE' | 'EXPIRED' | 'UPCOMING';
-      if (!promo.isActive) {
-        status = 'INACTIVE';
-      } else if (now < startDate) {
-        status = 'UPCOMING';
-      } else if (now > endDate) {
-        status = 'EXPIRED';
-      } else {
-        status = 'ACTIVE';
+      let chainPromos: Promotion[] = [];
+      if (filters.chainId) {
+        chainPromos = await this.promotionRepository.find({
+          where: buildWhere(filters.chainId, null),
+          order: { startDate: 'DESC', discountValue: 'DESC' },
+        });
       }
 
-      return {
-        id: promo.id,
-        tenantId: promo.tenantId,
-        hotelId: promo.hotelId,
-        name: promo.name,
-        code: promo.code,
-        description: promo.description,
-        startDate: promo.startDate instanceof Date ? promo.startDate.toISOString().split('T')[0] : promo.startDate,
-        endDate: promo.endDate instanceof Date ? promo.endDate.toISOString().split('T')[0] : promo.endDate,
-        discountType: promo.discountType,
-        discountValue: Number(promo.discountValue),
-        applicableRoomTypes: promo.applicableRoomTypes,
-        applicableChannels: promo.applicableChannels,
-        minimumStay: promo.minimumStay,
-        maximumStay: promo.maximumStay,
-        minimumAdvanceBookingDays: promo.minimumAdvanceBookingDays,
-        maximumAdvanceBookingDays: promo.maximumAdvanceBookingDays,
-        blackoutDates: promo.blackoutDates?.map(date =>
-          date instanceof Date ? date.toISOString().split('T')[0] : date
-        ),
-        usageLimit: promo.usageLimit,
-        usageCount: promo.usageCount,
-        conditions: promo.conditions,
-        isActive: promo.isActive,
-        status,
-        createdAt: promo.createdAt instanceof Date ? promo.createdAt.toISOString() : promo.createdAt,
-        updatedAt: promo.updatedAt instanceof Date ? promo.updatedAt.toISOString() : promo.updatedAt,
-      };
-    });
+      const allPromos = [...hotelPromos, ...chainPromos];
 
-    // Return standardized pagination structure
-    return {
-      data: promotionsList,
-      total,
-      page,
-      limit
-    };
+      // Apply in-memory search filter
+      let filtered = allPromos;
+      if (filters.search) {
+        const term = filters.search.toLowerCase();
+        filtered = allPromos.filter(p =>
+          p.name.toLowerCase().includes(term) || p.code.toLowerCase().includes(term)
+        );
+      }
+      if (filters.roomTypeId) {
+        filtered = filtered.filter(p =>
+          !p.applicableRoomTypes ||
+          p.applicableRoomTypes.length === 0 ||
+          p.applicableRoomTypes.includes(filters.roomTypeId)
+        );
+      }
+
+      total = filtered.length;
+      promotions = filtered.slice(skip, skip + limit);
+    }
+
+    const chainTenantId = filters.chainId;
+    const data = promotions.map(p =>
+      this.toPromotionDto(p, p.promotionScope === PromotionScope.CHAIN && p.tenantId === chainTenantId)
+    );
+
+    return { data, total, page, limit, totalPages: Math.ceil(total / limit) };
   }
 
   /**
-   * Get promotion by ID
+   * Get promotion by ID — enforces tenant ownership.
+   * Chain admin: can access CHAIN scope promos with their tenantId.
+   * Hotel admin: can access their own HOTEL promos; can also read CHAIN promos from their chain.
    */
-  async getPromotionById(id: string): Promise<PromotionDto> {
-    this.logger.log(`Getting promotion by ID: ${id}`);
+  async getPromotionById(id: string, tenantId: string, hotelId?: string | null): Promise<PromotionDto> {
+    this.logger.log(`Getting promotion by ID: ${id} tenant=${tenantId} hotel=${hotelId}`);
 
     const promotion = await this.promotionRepository.findOne({ where: { id } });
 
     if (!promotion) {
-      throw new NotFoundException(`Promotion with ID ${id} not found`);
+      throw new NotFoundException(`Promotion ${id} not found`);
     }
 
-    return this.toPromotionDto(promotion);
+    // Ownership check
+    const isOwner = promotion.tenantId === tenantId;
+    const isInheritedChain = promotion.promotionScope === PromotionScope.CHAIN && hotelId != null;
+
+    if (!isOwner && !isInheritedChain) {
+      throw new ForbiddenException(`Access denied to promotion ${id}`);
+    }
+
+    return this.toPromotionDto(promotion, isInheritedChain && !isOwner);
   }
 
   /**
-   * Get promotion by code
+   * Get promotion by code — 2-level lookup:
+   * 1. Hotel-specific promo (exact hotel match)
+   * 2. Chain promo (if chainId provided)
    */
-  async getPromotionByCode(tenantId: string, hotelId: string, code: string): Promise<Promotion> {
-    this.logger.log(`Getting promotion by code: ${code} for tenant ${tenantId}, hotel ${hotelId}`);
+  private async findByCode(
+    tenantId: string,
+    hotelId: string,
+    code: string,
+    chainId?: string,
+  ): Promise<{ promotion: Promotion; isChain: boolean } | null> {
+    const upper = code.toUpperCase();
 
-    const promotion = await this.promotionRepository.findOne({
-      where: { tenantId, hotelId, code: code.toUpperCase(), isActive: true },
+    // Level 1: hotel-specific
+    const hotelPromo = await this.promotionRepository.findOne({
+      where: { tenantId, hotelId, code: upper, isActive: true },
     });
+    if (hotelPromo) return { promotion: hotelPromo, isChain: false };
 
-    if (!promotion) {
-      throw new NotFoundException(`Promotion with code '${code}' not found`);
+    // Level 2: chain promo
+    if (chainId) {
+      const chainPromo = await this.promotionRepository.findOne({
+        where: { tenantId: chainId, hotelId: IsNull(), code: upper, isActive: true },
+      });
+      if (chainPromo) return { promotion: chainPromo, isChain: true };
     }
 
-    const now = new Date();
-    if (now < new Date(promotion.startDate) || now > new Date(promotion.endDate)) {
-      throw new Error(`Promotion '${code}' is not currently valid`);
-    }
-
-    if (promotion.usageLimit && promotion.usageCount >= promotion.usageLimit) {
-      throw new Error(`Promotion '${code}' has reached its usage limit`);
-    }
-
-    return promotion;
+    return null;
   }
 
   /**
-   * Create a new promotion
+   * Create a promotion.
+   *
+   * CHAIN scope: hotelId must be absent; tenantId must be the chain's tenantId.
+   * HOTEL scope: hotelId required.
    */
   async createPromotion(req: CreatePromotionRequest): Promise<PromotionDto> {
-    this.logger.log(`Creating promotion: ${JSON.stringify(req)}`);
+    this.logger.log(`Creating promotion: scope=${req.promotionScope} tenant=${req.tenantId} hotel=${req.hotelId}`);
 
-    const existingPromotion = await this.promotionRepository.findOne({
-      where: { tenantId: req.tenantId, hotelId: req.hotelId, code: req.code.toUpperCase(), isActive: true },
+    const scope = req.promotionScope ?? PromotionScope.HOTEL;
+
+    if (scope === PromotionScope.HOTEL && !req.hotelId) {
+      throw new Error('hotelId is required for HOTEL scope promotions');
+    }
+    if (scope === PromotionScope.CHAIN && req.hotelId) {
+      throw new Error('hotelId must not be set for CHAIN scope promotions');
+    }
+
+    const hotelId = scope === PromotionScope.HOTEL ? req.hotelId : null;
+
+    // Duplicate code check within same owner scope
+    const existing = await this.promotionRepository.findOne({
+      where: {
+        tenantId: req.tenantId,
+        hotelId: hotelId === null ? IsNull() : hotelId,
+        code: req.code.toUpperCase(),
+        isActive: true,
+      },
     });
-
-    if (existingPromotion) {
-      throw new Error(`Promotion with code '${req.code}' already exists`);
+    if (existing) {
+      throw new Error(`Promotion code '${req.code}' already exists for this ${scope === PromotionScope.CHAIN ? 'chain' : 'hotel'}`);
     }
 
     const promotion = this.promotionRepository.create({
       tenantId: req.tenantId,
-      hotelId: req.hotelId,
+      hotelId,
+      promotionScope: scope as PromotionScope,
       name: req.name,
       description: req.description,
       code: req.code.toUpperCase(),
@@ -307,7 +252,8 @@ export class PromotionsService {
       minimumAdvanceBookingDays: req.minimumAdvanceBookingDays,
       maximumAdvanceBookingDays: req.maximumAdvanceBookingDays,
       applicableRoomTypes: req.applicableRoomTypes,
-      usageLimit: req.usageLimit,
+      applicableChannels: req.applicableChannels,
+      usageLimit: req.usageLimit ?? 0,
       usageCount: 0,
       isActive: true,
     });
@@ -317,47 +263,59 @@ export class PromotionsService {
   }
 
   /**
-   * Validate a promotion for a specific booking
+   * Validate promotion for booking — hotel-level first, then chain fallback.
    */
   async validatePromotion(req: ValidatePromotionRequest): Promise<ValidatePromotionResponse> {
-    this.logger.log(`Validating promotion: ${JSON.stringify(req)}`);
+    this.logger.log(`Validating code=${req.promotionCode} tenant=${req.tenantId} hotel=${req.hotelId} chain=${req.chainId}`);
 
-    const promotion = await this.getPromotionByCode(req.tenantId, req.hotelId, req.promotionCode);
+    const found = await this.findByCode(req.tenantId, req.hotelId, req.promotionCode, req.chainId);
+
+    if (!found) {
+      return { isValid: false, promoCode: req.promotionCode, message: 'Promotion code not found or inactive' };
+    }
+
+    const { promotion } = found;
+    const now = new Date();
+
+    if (now < new Date(promotion.startDate) || now > new Date(promotion.endDate)) {
+      return { isValid: false, promoCode: req.promotionCode, message: 'Promotion is not currently valid' };
+    }
+
+    if (promotion.usageLimit && promotion.usageCount >= promotion.usageLimit) {
+      return { isValid: false, promoCode: req.promotionCode, message: 'Promotion has reached its usage limit' };
+    }
 
     const checkInDate = new Date(req.checkIn);
     const checkOutDate = new Date(req.checkOut);
     const stayLength = Math.ceil((checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24));
 
     if (promotion.minimumStay && stayLength < promotion.minimumStay) {
-      throw new Error(`Promotion '${req.promotionCode}' requires minimum ${promotion.minimumStay} nights`);
+      return { isValid: false, promoCode: req.promotionCode, message: `Requires minimum ${promotion.minimumStay} nights` };
     }
 
     if (promotion.maximumStay && stayLength > promotion.maximumStay) {
-      throw new Error(`Promotion '${req.promotionCode}' allows maximum ${promotion.maximumStay} nights`);
+      return { isValid: false, promoCode: req.promotionCode, message: `Allows maximum ${promotion.maximumStay} nights` };
     }
 
     if (promotion.minimumAdvanceBookingDays) {
-      const daysDifference = Math.ceil((checkInDate.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24));
-      if (daysDifference < promotion.minimumAdvanceBookingDays) {
-        throw new Error(`Promotion '${req.promotionCode}' requires booking ${promotion.minimumAdvanceBookingDays} days in advance`);
+      const daysDiff = Math.ceil((checkInDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+      if (daysDiff < promotion.minimumAdvanceBookingDays) {
+        return { isValid: false, promoCode: req.promotionCode, message: `Must book at least ${promotion.minimumAdvanceBookingDays} days in advance` };
       }
     }
 
-    if (promotion.applicableRoomTypes && promotion.applicableRoomTypes.length > 0) {
-      if (!req.roomTypeId || !promotion.applicableRoomTypes.includes(req.roomTypeId)) {
-        throw new Error(`Promotion '${req.promotionCode}' is not valid for the selected room type`);
-      }
+    if (promotion.applicableRoomTypes?.length && req.roomTypeId && !promotion.applicableRoomTypes.includes(req.roomTypeId)) {
+      return { isValid: false, promoCode: req.promotionCode, message: 'Promotion not valid for selected room type' };
     }
 
-    let applicableAmount = 0;
     const originalAmount = req.bookingAmount;
+    let applicableAmount = 0;
 
     if (promotion.discountType === RateAdjustmentType.PERCENTAGE) {
       applicableAmount = (originalAmount * Number(promotion.discountValue)) / 100;
-    } else if (promotion.discountType === RateAdjustmentType.FIXED) {
+    } else {
       applicableAmount = Number(promotion.discountValue);
     }
-
     applicableAmount = Math.min(applicableAmount, originalAmount);
 
     return {
@@ -373,81 +331,109 @@ export class PromotionsService {
   }
 
   /**
-   * Apply/use a promotion (increment usage count)
+   * Use a promotion — increment usage count.
+   * Requires tenantId to prevent cross-tenant manipulation.
    */
-  async usePromotion(promotionId: string) {
-    this.logger.log(`Using promotion: ${promotionId}`);
-    
+  async usePromotion(promotionId: string, tenantId: string) {
+    this.logger.log(`Using promotion: ${promotionId} tenant=${tenantId}`);
+
     const promotion = await this.promotionRepository.findOne({
       where: { id: promotionId, isActive: true },
     });
 
     if (!promotion) {
-      throw new NotFoundException(`Promotion with ID ${promotionId} not found`);
+      throw new NotFoundException(`Promotion ${promotionId} not found`);
     }
 
-    // Increment usage count
+    if (promotion.tenantId !== tenantId) {
+      throw new ForbiddenException(`Access denied to promotion ${promotionId}`);
+    }
+
     promotion.usageCount = (promotion.usageCount || 0) + 1;
-    
-    // Deactivate if max uses reached
     if (promotion.usageLimit && promotion.usageCount >= promotion.usageLimit) {
       promotion.isActive = false;
     }
 
     await this.promotionRepository.save(promotion);
-
-    return {
-      promotionId: promotion.id,
-      currentUses: promotion.usageCount,
-      maxUses: promotion.usageLimit,
-      isActive: promotion.isActive,
-    };
+    return { promotionId: promotion.id, currentUses: promotion.usageCount, maxUses: promotion.usageLimit, isActive: promotion.isActive };
   }
 
   /**
-   * Update a promotion
+   * Update a promotion — enforces ownership.
+   * Hotel admins can only update HOTEL scope promos.
+   * Chain admins can only update CHAIN scope promos of their tenantId.
    */
-  async updatePromotion(id: string, req: Partial<UpdatePromotionRequest>): Promise<PromotionDto> {
-    this.logger.log(`Updating promotion ${id}: ${JSON.stringify(req)}`);
+  async updatePromotion(id: string, tenantId: string, hotelId: string | null | undefined, req: Partial<UpdatePromotionRequest>): Promise<PromotionDto> {
+    this.logger.log(`Updating promotion ${id} tenant=${tenantId} hotel=${hotelId}`);
 
     const promotion = await this.promotionRepository.findOne({ where: { id } });
 
     if (!promotion) {
-      throw new NotFoundException(`Promotion with ID ${id} not found`);
+      throw new NotFoundException(`Promotion ${id} not found`);
     }
 
-    Object.assign(promotion, req);
+    // Ownership: tenantId must match
+    if (promotion.tenantId !== tenantId) {
+      throw new ForbiddenException(`Cannot update promotion belonging to another tenant`);
+    }
 
-    if (req.startDate) promotion.startDate = new Date(req.startDate);
-    if (req.endDate) promotion.endDate = new Date(req.endDate);
-    if (req.code) promotion.code = req.code.toUpperCase();
+    // Hotel admins cannot update chain promotions
+    if (promotion.promotionScope === PromotionScope.CHAIN && hotelId != null) {
+      throw new ForbiddenException(`Hotel admins cannot update chain-level promotions. Contact chain management.`);
+    }
 
+    // Chain admins cannot update hotel-specific promotions
+    if (promotion.promotionScope === PromotionScope.HOTEL && hotelId == null) {
+      throw new ForbiddenException(`Chain admins cannot update hotel-specific promotions`);
+    }
+
+    const updateData: Partial<Promotion> = {};
+    if (req.name !== undefined) updateData.name = req.name;
+    if (req.description !== undefined) updateData.description = req.description;
+    if (req.code !== undefined) updateData.code = req.code.toUpperCase();
+    if (req.startDate !== undefined) updateData.startDate = new Date(req.startDate);
+    if (req.endDate !== undefined) updateData.endDate = new Date(req.endDate);
+    if (req.discountType !== undefined) updateData.discountType = req.discountType as RateAdjustmentType;
+    if (req.discountValue !== undefined) updateData.discountValue = req.discountValue;
+    if (req.applicableRoomTypes !== undefined) updateData.applicableRoomTypes = req.applicableRoomTypes;
+    if (req.applicableChannels !== undefined) updateData.applicableChannels = req.applicableChannels;
+    if (req.minimumStay !== undefined) updateData.minimumStay = req.minimumStay;
+    if (req.maximumStay !== undefined) updateData.maximumStay = req.maximumStay;
+    if (req.minimumAdvanceBookingDays !== undefined) updateData.minimumAdvanceBookingDays = req.minimumAdvanceBookingDays;
+    if (req.maximumAdvanceBookingDays !== undefined) updateData.maximumAdvanceBookingDays = req.maximumAdvanceBookingDays;
+    if (req.blackoutDates !== undefined) updateData.blackoutDates = req.blackoutDates as any;
+    if (req.usageLimit !== undefined) updateData.usageLimit = req.usageLimit;
+    if (req.conditions !== undefined) updateData.conditions = req.conditions as any;
+    if (req.isActive !== undefined) updateData.isActive = req.isActive;
+
+    Object.assign(promotion, updateData);
     const saved = await this.promotionRepository.save(promotion);
     return this.toPromotionDto(saved);
   }
 
   /**
-   * Deactivate a promotion
+   * Deactivate a promotion — enforces ownership.
    */
-  async deactivatePromotion(id: string) {
-    this.logger.log(`Deactivating promotion: ${id}`);
-    
-    const promotion = await this.promotionRepository.findOne({
-      where: { id },
-    });
+  async deactivatePromotion(id: string, tenantId: string, hotelId?: string | null) {
+    this.logger.log(`Deactivating promotion: ${id} tenant=${tenantId}`);
+
+    const promotion = await this.promotionRepository.findOne({ where: { id } });
 
     if (!promotion) {
-      throw new NotFoundException(`Promotion with ID ${id} not found`);
+      throw new NotFoundException(`Promotion ${id} not found`);
+    }
+
+    if (promotion.tenantId !== tenantId) {
+      throw new ForbiddenException(`Cannot delete promotion belonging to another tenant`);
+    }
+
+    if (promotion.promotionScope === PromotionScope.CHAIN && hotelId != null) {
+      throw new ForbiddenException(`Hotel admins cannot delete chain-level promotions`);
     }
 
     promotion.isActive = false;
     await this.promotionRepository.save(promotion);
 
-    return {
-      id: promotion.id,
-      code: promotion.code,
-      isActive: promotion.isActive,
-      deactivatedAt: new Date().toISOString(),
-    };
+    return { id: promotion.id, code: promotion.code, isActive: false, deactivatedAt: new Date().toISOString() };
   }
 }

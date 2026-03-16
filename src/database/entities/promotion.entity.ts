@@ -1,11 +1,23 @@
 import { RateAdjustmentType } from 'src/common/enums/rate-adjustment-type.enum';
+import { PromotionScope } from 'src/common/enums/promotion-scope.enum';
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
-@Entity()
+@Entity('promotions')
+// Composite index for filtering by owner
 @Index('promotions_tenantid_hotelid_idx', ['tenantId', 'hotelId'])
-@Index('promotions_code_idx', ['code'], { unique: true })
+// Unique code per hotel (for HOTEL scope)
+@Index('promotions_code_hotel_unique', ['tenantId', 'hotelId', 'code'], {
+  unique: true,
+  where: '"hotel_id" IS NOT NULL',
+})
+// Unique code per chain (for CHAIN scope)
+@Index('promotions_code_chain_unique', ['tenantId', 'code'], {
+  unique: true,
+  where: '"hotel_id" IS NULL',
+})
 @Index('promotions_startdate_enddate_idx', ['startDate', 'endDate'])
 @Index('promotions_isactive_idx', ['isActive'])
+@Index('promotions_scope_idx', ['promotionScope'])
 export class Promotion {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -13,13 +25,29 @@ export class Promotion {
   @Column({ type: 'uuid' })
   tenantId: string;
 
-  @Column({ type: 'uuid' })
-  hotelId: string;
+  /**
+   * NULL for CHAIN scope promotions.
+   * Set for HOTEL scope promotions.
+   */
+  @Column({ type: 'uuid', nullable: true, name: 'hotel_id' })
+  hotelId: string | null;
+
+  /**
+   * HOTEL = owned by a specific hotel, only visible to that hotel.
+   * CHAIN = owned by a chain, inherited (read-only) by all hotels in the chain.
+   */
+  @Column({
+    type: 'enum',
+    enum: PromotionScope,
+    default: PromotionScope.HOTEL,
+    name: 'promotion_scope',
+  })
+  promotionScope: PromotionScope;
 
   @Column({ type: 'varchar', length: 100 })
   name: string;
 
-  @Column({ type: 'varchar', length: 50, unique: true })
+  @Column({ type: 'varchar', length: 50 })
   code: string;
 
   @Column({ type: 'text', nullable: true })
