@@ -1,6 +1,10 @@
 import { Controller, Logger } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { RatePlanService } from './rate-plan.service';
+import { RatePlan } from '../database/entities/rate-plan.entity';
+import { NatsResponseHelper } from '../common/nats-response.helper';
 import { RatePlanMapper } from './mappers/rate-plan.mapper';
 import { mapChannelMappingToResponse, mapChannelMappingsToResponses } from '../common/contract-type-converters';
 import {
@@ -33,13 +37,18 @@ import {
 export class RatePlansNatsController {
   private readonly logger = new Logger(RatePlansNatsController.name);
 
-  constructor(private readonly ratePlanService: RatePlanService) {}
+  constructor(
+    private readonly ratePlanService: RatePlanService,
+    @InjectRepository(RatePlan)
+    private readonly ratePlanRepository: Repository<RatePlan>,
+  ) {}
 
   @MessagePattern('pricing.rate-plan.create')
   async handleCreate(@Payload() data: CreateRatePlanRequest): Promise<CreateRatePlanNatsResponse> {
     try {
       this.logger.log(`NATS: Creating rate plan: ${data.name}`);
-      const ratePlan = await this.ratePlanService.create(data);
+      const { performedBy, performedByName } = data as any;
+      const ratePlan = await this.ratePlanService.create(data, performedBy, performedByName);
       const contractData = RatePlanMapper.toContractType(ratePlan);
       return {
         success: true,
@@ -61,7 +70,8 @@ export class RatePlansNatsController {
   async handleUpdate(@Payload() data: UpdateRatePlanRequest): Promise<UpdateRatePlanNatsResponse> {
     try {
       this.logger.log(`NATS: Updating rate plan: ${data.id}`);
-      const ratePlan = await this.ratePlanService.update(data.id, data.dto);
+      const { performedBy, performedByName } = data as any;
+      const ratePlan = await this.ratePlanService.update(data.id, data.dto, performedBy, performedByName);
       return {
         success: true,
         data: {
@@ -107,7 +117,12 @@ export class RatePlansNatsController {
   async handleList(@Payload() data: ListRatePlansRequest): Promise<ListRatePlansNatsResponse> {
     try {
       this.logger.log(`NATS: Listing rate plans for hotel: ${data.hotelId}`);
-      const ratePlans = await this.ratePlanService.findByHotel(data.tenantId, data.hotelId);
+      const ratePlans = await this.ratePlanService.findByHotel(data.tenantId, data.hotelId, {
+        corporateAccountId: data.corporateAccountId,
+        includeAllCorporate: data.includeAllCorporate,
+        checkInDate: data.checkInDate,
+        checkOutDate: data.checkOutDate,
+      });
       return {
         success: true,
         data: {
@@ -252,11 +267,32 @@ export class RatePlansNatsController {
     }
   }
 
+  @MessagePattern('pricing.rate-plan.deactivate-by-corporate')
+  async handleDeactivateByCorporate(@Payload() data: { corporateAccountId: string }) {
+    try {
+      this.logger.log(`NATS: Deactivating rate plans for corporate account: ${data.corporateAccountId}`);
+      const result = await this.ratePlanRepository.update(
+        { corporateAccountId: data.corporateAccountId, isActive: true },
+        { isActive: false },
+      );
+      const deactivatedCount = result.affected || 0;
+      this.logger.log(`Deactivated ${deactivatedCount} rate plans for corporate account ${data.corporateAccountId}`);
+      return NatsResponseHelper.success({ deactivatedCount });
+    } catch (error) {
+      this.logger.error(`NATS: Error deactivating rate plans by corporate: ${error.message}`, error.stack);
+      return NatsResponseHelper.error(
+        `Không thể vô hiệu hóa kế hoạch giá: ${error.message}`,
+        `Failed to deactivate rate plans: ${error.message}`,
+      );
+    }
+  }
+
   @MessagePattern('pricing.rate-plan.delete')
   async handleDelete(@Payload() data: DeleteRatePlanRequest): Promise<DeleteRatePlanNatsResponse> {
     try {
       this.logger.log(`NATS: Deleting rate plan: ${data.id}`);
-      await this.ratePlanService.delete(data.id);
+      const { performedBy, performedByName } = data as any;
+      await this.ratePlanService.delete(data.id, performedBy, performedByName);
       return {
         success: true,
         data: {

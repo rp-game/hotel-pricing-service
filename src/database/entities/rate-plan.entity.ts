@@ -114,6 +114,22 @@ export class RatePlan {
   @Column({ type: 'int', nullable: true })
   depositPercent: number | null;
 
+  @Column('uuid', { nullable: true })
+  @Index('idx_rate_plans_corporate_account')
+  corporateAccountId: string | null;
+
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  corporateAccountName: string | null;
+
+  @Column({ type: 'date', nullable: true })
+  validFrom: string | null;
+
+  @Column({ type: 'date', nullable: true })
+  validTo: string | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  blackoutPeriods: Array<{ startDate: string; endDate: string; reason?: string }> | null;
+
   @Column({ default: true })
   isActive: boolean;
 

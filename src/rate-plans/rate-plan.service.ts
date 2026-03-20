@@ -1,13 +1,17 @@
-import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, Inject } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { ClientProxy } from '@nestjs/microservices';
+import { firstValueFrom } from 'rxjs';
 import { RatePlan } from '../database/entities/rate-plan.entity';
 import { ChannelRateMapping } from '../database/entities/channel-rate-mapping.entity';
+import { RatePlanHistory } from '../database/entities/rate-plan-history.entity';
 import {
   CreateRatePlanRequest as CreateRatePlanDto,
   UpdateRatePlanDto,
   CreateChannelMappingDto,
 } from '@hotel/contracts/pricing';
+import { AuditCategory, AuditSeverity, SYSTEM_USER_ID, SYSTEM_USER_NAME } from '@hotel/contracts/audit';
 
 @Injectable()
 export class RatePlanService {
@@ -18,12 +22,16 @@ export class RatePlanService {
     private readonly ratePlanRepository: Repository<RatePlan>,
     @InjectRepository(ChannelRateMapping)
     private readonly channelMappingRepository: Repository<ChannelRateMapping>,
+    @InjectRepository(RatePlanHistory)
+    private readonly ratePlanHistoryRepository: Repository<RatePlanHistory>,
+    @Inject('NATS_SERVICE')
+    private readonly natsClient: ClientProxy,
   ) {}
 
   /**
    * Create a new rate plan
    */
-  async create(dto: CreateRatePlanDto): Promise<RatePlan> {
+  async create(dto: CreateRatePlanDto, performedBy?: string, performedByName?: string): Promise<RatePlan> {
     this.logger.log(`Creating rate plan: ${dto.name} (${dto.type})`);
 
     // Validate DERIVED rate plan requirements
@@ -51,6 +59,39 @@ export class RatePlanService {
       await this.validateNoCircularReference(dto.parentRatePlanId, null);
     }
 
+    // Corporate account validation
+    let corporateAccountName: string | null = null;
+    if (dto.corporateAccountId) {
+      // Corporate plans must be DERIVED
+      if (dto.type !== 'DERIVED') {
+        throw new BadRequestException('Corporate rate plans must be DERIVED type');
+      }
+
+      // Verify corporate account exists via NATS (B1 fix)
+      try {
+        const caResponse = await firstValueFrom(
+          this.natsClient.send('corporate-account.find_one', { id: dto.corporateAccountId }),
+        );
+        if (!caResponse?.success || !caResponse?.data) {
+          throw new BadRequestException(`Corporate account ${dto.corporateAccountId} not found`);
+        }
+        // Denormalize corporate account name (C5 fix)
+        corporateAccountName = caResponse.data.companyName || dto.corporateAccountName || null;
+      } catch (err) {
+        if (err instanceof BadRequestException) throw err;
+        throw new BadRequestException(`Failed to verify corporate account: ${err.message}`);
+      }
+    }
+
+    // Validate blackout periods (B4 fix)
+    if (dto.blackoutPeriods) {
+      for (const bp of dto.blackoutPeriods) {
+        if (bp.startDate >= bp.endDate) {
+          throw new BadRequestException('Blackout startDate must be before endDate');
+        }
+      }
+    }
+
     const ratePlan = this.ratePlanRepository.create({
       tenantId: dto.tenantId,
       hotelId: dto.hotelId,
@@ -64,11 +105,27 @@ export class RatePlanService {
       mealPlan: (dto.mealPlan as RatePlan['mealPlan']) ?? null,
       paymentType: (dto.paymentType as RatePlan['paymentType']) ?? null,
       depositPercent: dto.depositPercent ?? null,
+      corporateAccountId: dto.corporateAccountId || null,
+      corporateAccountName: corporateAccountName,
+      validFrom: dto.validFrom || null,
+      validTo: dto.validTo || null,
+      blackoutPeriods: dto.blackoutPeriods || null,
       isActive: true,
     });
 
     const saved = await this.ratePlanRepository.save(ratePlan);
-    this.logger.log(`Rate plan created: ${saved.id}`);
+    this.logger.log(`Rate plan created: ${saved.id}${dto.corporateAccountId ? ` (corporate: ${corporateAccountName})` : ''}`);
+
+    await this.recordRatePlanHistory({
+      tenantId: dto.tenantId,
+      hotelId: dto.hotelId,
+      ratePlanId: saved.id,
+      ratePlanName: saved.name,
+      action: 'CREATED',
+      newData: { ...saved },
+      performedBy: performedBy || SYSTEM_USER_ID,
+      performedByName: performedByName || SYSTEM_USER_NAME,
+    });
 
     return saved;
   }
@@ -93,32 +150,117 @@ export class RatePlanService {
 
   /**
    * Find all rate plans for a hotel
+   * @param options.corporateAccountId - Include corporate plans for this account (+ public plans)
+   * @param options.includeAllCorporate - Include ALL plans (corporate + public) for admin views
    */
-  async findByHotel(tenantId: string, hotelId: string): Promise<RatePlan[]> {
-    return this.ratePlanRepository.find({
-      where: { tenantId, hotelId, isActive: true },
-      relations: ['parentRatePlan', 'channelMappings'],
-      order: { type: 'ASC', name: 'ASC' },
-    });
+  async findByHotel(tenantId: string, hotelId: string, options?: {
+    corporateAccountId?: string;
+    includeAllCorporate?: boolean;
+    checkInDate?: string;
+    checkOutDate?: string;
+  }): Promise<RatePlan[]> {
+    const qb = this.ratePlanRepository.createQueryBuilder('rp')
+      .where('rp.tenantId = :tenantId', { tenantId })
+      .andWhere('rp.hotelId = :hotelId', { hotelId })
+      .andWhere('rp.isActive = true')
+      .leftJoinAndSelect('rp.parentRatePlan', 'parent')
+      .leftJoinAndSelect('rp.channelMappings', 'cm');
+
+    if (!options?.includeAllCorporate) {
+      if (options?.corporateAccountId) {
+        // Corporate booking context: public + this account's plans
+        qb.andWhere('(rp.corporateAccountId IS NULL OR rp.corporateAccountId = :caId)',
+          { caId: options.corporateAccountId });
+      } else {
+        // Default: public plans only (no corporate)
+        qb.andWhere('rp.corporateAccountId IS NULL');
+      }
+    }
+    // else: includeAllCorporate=true → no filter, return everything (admin view)
+
+    // Validity date filter: hide expired rate plans
+    if (options?.checkInDate) {
+      qb.andWhere('(rp.validFrom IS NULL OR rp.validFrom <= :checkInDate)', { checkInDate: options.checkInDate });
+      qb.andWhere('(rp.validTo IS NULL OR rp.validTo >= :checkInDate)', { checkInDate: options.checkInDate });
+    }
+
+    qb.orderBy('rp.type', 'ASC').addOrderBy('rp.name', 'ASC');
+
+    let results = await qb.getMany();
+
+    // Blackout overlap filter (app-level — JSONB is small, 3-5 items typically)
+    if (options?.checkInDate && options?.checkOutDate) {
+      results = results.filter(rp => {
+        if (!rp.blackoutPeriods?.length) return true;
+        return !rp.blackoutPeriods.some(bp =>
+          bp.startDate <= options.checkOutDate! && bp.endDate >= options.checkInDate!
+        );
+      });
+    }
+
+    return results;
   }
 
   /**
    * Update a rate plan
    */
-  async update(id: string, dto: UpdateRatePlanDto): Promise<RatePlan> {
+  async update(id: string, dto: UpdateRatePlanDto, performedBy?: string, performedByName?: string): Promise<RatePlan> {
     const ratePlan = await this.findById(id);
+    const previousData = { ...ratePlan };
+
+    // A3 fix: corporateAccountId is immutable after creation
+    const extra = dto as Record<string, unknown>;
+    if ('corporateAccountId' in extra && extra.corporateAccountId !== undefined) {
+      const newValue = extra.corporateAccountId;
+      const currentValue = ratePlan.corporateAccountId;
+      if (newValue !== currentValue) {
+        throw new BadRequestException(
+          'corporateAccountId is immutable after creation. To reassign: deactivate this plan and create a new one.',
+        );
+      }
+    }
 
     if (dto.name !== undefined) ratePlan.name = dto.name;
     if (dto.description !== undefined) ratePlan.description = dto.description;
     if (dto.isActive !== undefined) ratePlan.isActive = dto.isActive;
-    const extra = dto as Record<string, unknown>;
     if ('cancellationPolicy' in extra) ratePlan.cancellationPolicy = (extra.cancellationPolicy as RatePlan['cancellationPolicy']) ?? null;
     if ('mealPlan' in extra) ratePlan.mealPlan = (extra.mealPlan as RatePlan['mealPlan']) ?? null;
     if ('paymentType' in extra) ratePlan.paymentType = (extra.paymentType as RatePlan['paymentType']) ?? null;
     if ('depositPercent' in extra) ratePlan.depositPercent = (extra.depositPercent as number) ?? null;
+    if ('validFrom' in extra) ratePlan.validFrom = (extra.validFrom as string) || null;
+    if ('validTo' in extra) ratePlan.validTo = (extra.validTo as string) || null;
+    if ('blackoutPeriods' in extra) {
+      const bps = extra.blackoutPeriods as RatePlan['blackoutPeriods'];
+      if (bps) {
+        for (const bp of bps) {
+          if (bp.startDate >= bp.endDate) {
+            throw new BadRequestException('Blackout startDate must be before endDate');
+          }
+        }
+      }
+      ratePlan.blackoutPeriods = bps || null;
+    }
 
     const updated = await this.ratePlanRepository.save(ratePlan);
     this.logger.log(`Rate plan updated: ${id}`);
+
+    // Determine if this is an activation/deactivation or general update
+    let action = 'UPDATED';
+    if (dto.isActive !== undefined && dto.isActive !== previousData.isActive) {
+      action = dto.isActive ? 'ACTIVATED' : 'DEACTIVATED';
+    }
+
+    await this.recordRatePlanHistory({
+      tenantId: updated.tenantId,
+      hotelId: updated.hotelId,
+      ratePlanId: updated.id,
+      ratePlanName: updated.name,
+      action,
+      previousData,
+      newData: { ...updated },
+      performedBy: performedBy || SYSTEM_USER_ID,
+      performedByName: performedByName || SYSTEM_USER_NAME,
+    });
 
     return updated;
   }
@@ -126,7 +268,7 @@ export class RatePlanService {
   /**
    * Soft delete a rate plan
    */
-  async delete(id: string): Promise<void> {
+  async delete(id: string, performedBy?: string, performedByName?: string): Promise<void> {
     const ratePlan = await this.findById(id);
 
     // Check if any base_rates are using this rate plan
@@ -144,6 +286,17 @@ export class RatePlanService {
 
     await this.ratePlanRepository.update(id, { isActive: false });
     this.logger.log(`Rate plan soft deleted: ${id}`);
+
+    await this.recordRatePlanHistory({
+      tenantId: ratePlan.tenantId,
+      hotelId: ratePlan.hotelId,
+      ratePlanId: ratePlan.id,
+      ratePlanName: ratePlan.name,
+      action: 'DELETED',
+      previousData: { ...ratePlan },
+      performedBy: performedBy || SYSTEM_USER_ID,
+      performedByName: performedByName || SYSTEM_USER_NAME,
+    });
   }
 
   /**
@@ -233,6 +386,57 @@ export class RatePlanService {
   }
 
   // ============================================================
+  // Audit / History
+  // ============================================================
+
+  private async recordRatePlanHistory(params: {
+    tenantId: string;
+    hotelId: string;
+    ratePlanId: string;
+    ratePlanName: string;
+    action: string;
+    previousData?: any;
+    newData?: any;
+    performedBy: string;
+    performedByName: string;
+  }): Promise<void> {
+    try {
+      await this.ratePlanHistoryRepository.save(
+        this.ratePlanHistoryRepository.create(params),
+      );
+
+      const actionVerbs: Record<string, { vi: string; en: string }> = {
+        CREATED: { vi: 'tạo', en: 'created' },
+        UPDATED: { vi: 'cập nhật', en: 'updated' },
+        DELETED: { vi: 'xóa', en: 'deleted' },
+        ACTIVATED: { vi: 'kích hoạt', en: 'activated' },
+        DEACTIVATED: { vi: 'vô hiệu hóa', en: 'deactivated' },
+      };
+      const verb = actionVerbs[params.action] || { vi: params.action, en: params.action };
+
+      this.natsClient.emit('audit.activity', {
+        tenantId: params.tenantId,
+        hotelId: params.hotelId,
+        userId: params.performedBy,
+        userName: params.performedByName,
+        service: 'pricing',
+        category: AuditCategory.CONFIGURATION,
+        action: `RATE_PLAN_${params.action}`,
+        severity: params.action === 'DELETED' ? AuditSeverity.CRITICAL : AuditSeverity.WARNING,
+        resource: 'rate_plan',
+        resourceId: params.ratePlanId,
+        resourceName: params.ratePlanName,
+        descriptionVi: `${params.performedByName} đã ${verb.vi} rate plan '${params.ratePlanName}'`,
+        descriptionEn: `${params.performedByName} ${verb.en} rate plan '${params.ratePlanName}'`,
+        metadata: { previousData: params.previousData, newData: params.newData },
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      this.logger.error('Failed to record rate plan history:', error);
+    }
+  }
+
+  // ============================================================
   // Channel Mapping Methods
   // ============================================================
 
@@ -241,7 +445,12 @@ export class RatePlanService {
    */
   async addChannelMapping(ratePlanId: string, dto: CreateChannelMappingDto): Promise<ChannelRateMapping> {
     // Verify rate plan exists
-    await this.findById(ratePlanId);
+    const ratePlan = await this.findById(ratePlanId);
+
+    // A4 fix: Corporate rate plans cannot be mapped to OTA channels
+    if (ratePlan.corporateAccountId) {
+      throw new BadRequestException('Corporate rate plans cannot be mapped to OTA channels');
+    }
 
     // Check for existing mapping
     const existing = await this.channelMappingRepository.findOne({
@@ -333,6 +542,7 @@ export class RatePlanService {
       .andWhere('crm.channel_name = :channelName', { channelName })
       .andWhere('crm.is_active = true')
       .andWhere('rp.is_active = true')
+      .andWhere('rp.corporate_account_id IS NULL') // Corporate plans must NEVER appear in channel results
       .getMany();
 
     return mappings.map((m) => m.ratePlan);
