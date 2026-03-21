@@ -4,6 +4,7 @@ import { ClientsModule, Transport } from '@nestjs/microservices';
 import { RatesModule } from './rates/rates.module';
 import { RatePlansModule } from './rate-plans/rate-plans.module';
 import { PromotionsModule } from './promotions/promotions.module';
+import { VouchersModule } from './vouchers/vouchers.module';
 import { BaseRatesModule } from './base-rates/base-rates.module';
 import { YieldManagementModule } from './yield-management/yield-management.module';
 import { AnalyticsModule } from './analytics/analytics.module';
@@ -45,6 +46,7 @@ import { DbOperationsModule } from './database/db-operations.module';
     RatesModule,
     RatePlansModule,
     PromotionsModule,
+    VouchersModule,
     BaseRatesModule,
     YieldManagementModule,
     AnalyticsModule,

@@ -1,4 +1,3 @@
-import { RateAdjustmentType } from 'src/common/enums/rate-adjustment-type.enum';
 import { PromotionScope } from 'src/common/enums/promotion-scope.enum';
 import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 
@@ -59,11 +58,17 @@ export class Promotion {
   @Column({ type: 'date' })
   endDate: Date;
 
-  @Column({ type: 'enum', enum: RateAdjustmentType })
-  discountType: RateAdjustmentType;
+  @Column({ type: 'varchar', length: 20 })
+  discountType: string; // PERCENTAGE | FIXED | FREE_NIGHT
 
   @Column({ type: 'decimal', precision: 10, scale: 2 })
   discountValue: number;
+
+  @Column({ type: 'int', nullable: true, name: 'free_night_stay_required' })
+  freeNightStayRequired: number | null;
+
+  @Column({ type: 'int', nullable: true, name: 'free_night_count', default: 1 })
+  freeNightCount: number | null;
 
   @Column({ type: 'jsonb', nullable: true })
   applicableRoomTypes: string[];
@@ -92,12 +97,22 @@ export class Promotion {
   @Column({ type: 'int', default: 0 })
   usageCount: number;
 
+  @Column({ type: 'int', nullable: true, name: 'max_usage_per_customer' })
+  maxUsagePerCustomer: number | null;
+
+  @Column({ type: 'varchar', length: 5, nullable: true, name: 'flash_sale_start_time' })
+  flashSaleStartTime: string | null;
+
+  @Column({ type: 'varchar', length: 5, nullable: true, name: 'flash_sale_end_time' })
+  flashSaleEndTime: string | null;
+
   @Column({ type: 'jsonb', nullable: true })
   conditions: {
     minNights?: number;
     minGuests?: number;
     roomTypes?: string[];
     channels?: string[];
+    minRooms?: number;
   };
 
   @Column({ default: true })

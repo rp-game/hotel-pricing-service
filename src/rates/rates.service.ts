@@ -180,8 +180,8 @@ export class RatesService {
               const currentDate = new Date(checkInDate);
               while (currentDate < checkOutDate) {
                 const dayOfWeek = currentDate.getDay();
-                const dayRate = await this.getBaseRateForDateRange(
-                  tenantId, hotelId, roomType.id, 
+                const { averageRate: dayRate } = await this.getBaseRateForDateRange(
+                  tenantId, hotelId, roomType.id,
                   currentDate.toISOString().split('T')[0],
                   new Date(currentDate.getTime() + 24 * 60 * 60 * 1000).toISOString().split('T')[0]
                 );
@@ -258,7 +258,7 @@ export class RatesService {
   async calculateRate(calculateRateDto: CalculateRateDto): Promise<DynamicRateCalculation> {
     this.logger.log(`Calculating rates with params: ${JSON.stringify(calculateRateDto)}`);
 
-    const { tenantId, hotelId, roomTypeId, checkIn, checkOut, guests, bookingType, startTime, endTime } = calculateRateDto;
+    const { tenantId, hotelId, roomTypeId, checkIn, checkOut, guests, bookingType, startTime, endTime, promotionId } = calculateRateDto;
 
     // Determine if this is an hourly booking (default to OVERNIGHT for backward compatibility)
     const isHourlyBooking = bookingType === 'HOURLY';
@@ -272,7 +272,7 @@ export class RatesService {
     }
 
     // 2. Get the calculated rate for the date range
-    const calculatedRate = await this.getBaseRateForDateRange(
+    const { averageRate: calculatedRate, perNightRates } = await this.getBaseRateForDateRange(
       tenantId, hotelId, roomTypeId, checkIn, checkOut
     );
 
@@ -392,7 +392,7 @@ export class RatesService {
 
       // 5. Apply promotion discounts (works for both, but typically for OVERNIGHT)
       const promotionDiscount = await this.calculatePromotionDiscounts(
-        tenantId, hotelId, roomTypeId, checkIn, checkOut, guests
+        tenantId, hotelId, roomTypeId, checkIn, checkOut, guests, promotionId, perNightRates
       );
 
       breakdown.seasonalAdjustment = seasonalAdjustment;
@@ -789,7 +789,7 @@ export class RatesService {
     roomTypeId: string,
     checkIn: string,
     checkOut: string
-  ): Promise<number> {
+  ): Promise<{ averageRate: number; perNightRates: number[] }> {
     const checkInDate = new Date(checkIn);
     const checkOutDate = new Date(checkOut);
 
@@ -820,7 +820,7 @@ export class RatesService {
     // If no advanced pricing found, return foundation rate
     if (!ratePlanPricing) {
       this.logger.log(`No advanced pricing found, using foundation rate: ${foundationRate}`);
-      return foundationRate;
+      return { averageRate: foundationRate, perNightRates: [] };
     }
 
     this.logger.log(`Found RatePlanPricing: basePrice=${ratePlanPricing.basePrice}, fridayPrice=${ratePlanPricing.fridayPrice}, saturdayPrice=${ratePlanPricing.saturdayPrice}`);
@@ -828,6 +828,7 @@ export class RatesService {
     // Calculate average rate based on day-of-week pricing from Layer 2
     let totalRate = 0;
     let nights = 0;
+    const perNightRates: number[] = [];
 
     const currentDate = new Date(checkInDate);
     while (currentDate < checkOutDate) {
@@ -863,6 +864,7 @@ export class RatesService {
       }
 
       totalRate += dayRate;
+      perNightRates.push(dayRate);
       nights++;
       currentDate.setDate(currentDate.getDate() + 1);
     }
@@ -870,7 +872,7 @@ export class RatesService {
     const finalRate = nights > 0 ? totalRate / nights : (Number(ratePlanPricing.basePrice) || foundationRate);
     this.logger.log(`Calculated rate with advanced pricing for ${nights} nights: ${finalRate}`);
 
-    return finalRate;
+    return { averageRate: finalRate, perNightRates };
   }
 
   /**
@@ -1071,30 +1073,47 @@ export class RatesService {
     roomTypeId: string,
     checkIn: string,
     checkOut: string,
-    guests: number
+    guests: number,
+    promotionId?: string,
+    perNightRates: number[] = [],
   ): Promise<number> {
     const checkInDate = new Date(checkIn);
     const checkOutDate = new Date(checkOut);
     const nights = Math.ceil((checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24));
-    
-    // Find applicable promotions
-    const promotions = await this.promotionRepository.find({
-      where: {
-        tenantId,
-        hotelId,
-        isActive: true,
-        startDate: Between(new Date('1900-01-01'), checkOutDate),
-        endDate: Between(checkInDate, new Date('2100-12-31')),
-      },
-      order: { discountValue: 'DESC' }, // Apply highest discount first
-    });
-    
+
+    let promotions: any[];
+
+    if (promotionId) {
+      // Pre-validated: use specific promotion by ID (from booking flow with promo code)
+      const specific = await this.promotionRepository.findOne({
+        where: { id: promotionId, tenantId, isActive: true },
+      });
+      promotions = specific ? [specific] : [];
+    } else {
+      // Auto-find: find applicable promotions (existing behavior)
+      promotions = await this.promotionRepository.find({
+        where: {
+          tenantId,
+          hotelId,
+          isActive: true,
+          startDate: Between(new Date('1900-01-01'), checkOutDate),
+          endDate: Between(checkInDate, new Date('2100-12-31')),
+        },
+        order: { discountValue: 'DESC' },
+      });
+    }
+
     let totalDiscount = 0;
-    
+
     for (const promotion of promotions) {
+      // Skip flash sale promotions in auto-find mode (D5: only apply via explicit promo code)
+      if (!promotionId && promotion.flashSaleStartTime) {
+        continue;
+      }
+
       // Check if promotion conditions are met
       const conditions = promotion.conditions || {};
-      
+
       // Check minimum nights requirement
       if (conditions.minNights && nights < conditions.minNights) {
         continue;
@@ -1112,14 +1131,22 @@ export class RatesService {
       
       // Apply discount (typically negative value)
       const discountValue = Number(promotion.discountValue);
-      if (promotion.discountType === RateAdjustmentType.PERCENTAGE) {
-        // For percentage discounts, return negative percentage
+      if (promotion.discountType === 'FREE_NIGHT') {
+        // FREE_NIGHT: cheapest N nights free (D3: per booking)
+        const stayRequired = promotion.freeNightStayRequired || 3;
+        const freeCount = promotion.freeNightCount || 1;
+        if (nights >= stayRequired && perNightRates.length > 0) {
+          const sorted = [...perNightRates].sort((a, b) => a - b);
+          const freeNightDiscount = sorted.slice(0, freeCount).reduce((sum, r) => sum + r, 0);
+          totalDiscount += -freeNightDiscount;
+        }
+      } else if (promotion.discountType === 'PERCENTAGE') {
         totalDiscount += -Math.abs(discountValue);
       } else {
-        // For fixed amount discounts
+        // FIXED amount discount
         totalDiscount += -Math.abs(discountValue);
       }
-      
+
       // Only apply the first matching promotion for now
       break;
     }
@@ -1149,8 +1176,8 @@ export class RatesService {
     };
     confidence: 'low' | 'medium' | 'high';
   }> {
-    const baseRate = await this.getBaseRateForDateRange(tenantId, hotelId, roomTypeId, checkIn, checkOut);
-    
+    const { averageRate: baseRate } = await this.getBaseRateForDateRange(tenantId, hotelId, roomTypeId, checkIn, checkOut);
+
     // Get current occupancy for the date range
     const checkInDate = new Date(checkIn);
     const occupancyData = await this.occupancyDataRepository.findOne({
@@ -1161,12 +1188,12 @@ export class RatesService {
         date: checkInDate,
       },
     });
-    
+
     const currentOccupancy = occupancyData ? Number(occupancyData.occupancyPercentage) : 50;
-    
+
     // Calculate all adjustments
     const seasonalAdjustment = await this.calculateSeasonalAdjustments(tenantId, hotelId, roomTypeId, checkIn, checkOut);
-    const promotionDiscount = await this.calculatePromotionDiscounts(tenantId, hotelId, roomTypeId, checkIn, checkOut, guests);
+    const promotionDiscount = await this.calculatePromotionDiscounts(tenantId, hotelId, roomTypeId, checkIn, checkOut, guests, undefined, []);
     const dynamicAdjustments = await this.calculateDynamicAdjustments(tenantId, hotelId, roomTypeId, checkIn, checkOut, 
       Math.ceil((new Date(checkOut).getTime() - new Date(checkIn).getTime()) / (1000 * 60 * 60 * 24)));
     

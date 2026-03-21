@@ -1,16 +1,23 @@
-import { Injectable, Logger, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ForbiddenException, Inject } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { ClientProxy } from '@nestjs/microservices';
 import { Repository, IsNull, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
+import { firstValueFrom } from 'rxjs';
+import { timeout, catchError } from 'rxjs/operators';
+import { of } from 'rxjs';
 import { GetPromotionsDto } from './dto/get-promotions.dto';
-import { RateAdjustmentType } from 'src/common/enums/rate-adjustment-type.enum';
 import {
   ValidatePromotionRequest,
   ValidatePromotionResponse,
   CreatePromotionRequest,
   UpdatePromotionRequest,
   PromotionDto,
+  UsePromotionNatsRequest,
+  UnusePromotionNatsRequest,
+  GetPromotionUsageNatsRequest,
 } from '@hotel/contracts/pricing';
 import { Promotion } from '../database/entities/promotion.entity';
+import { PromotionUsage } from '../database/entities/promotion-usage.entity';
 import { PromotionScope } from '../common/enums/promotion-scope.enum';
 
 @Injectable()
@@ -20,6 +27,10 @@ export class PromotionsService {
   constructor(
     @InjectRepository(Promotion)
     private readonly promotionRepository: Repository<Promotion>,
+    @InjectRepository(PromotionUsage)
+    private readonly promotionUsageRepository: Repository<PromotionUsage>,
+    @Inject('INVENTORY_SERVICE')
+    private readonly inventoryClient: ClientProxy,
   ) {}
 
   private toPromotionDto(p: Promotion, isChainPromotion = false): PromotionDto {
@@ -52,6 +63,11 @@ export class PromotionsService {
       blackoutDates: p.blackoutDates?.map(d => d instanceof Date ? d.toISOString().split('T')[0] : d) ?? undefined,
       usageLimit: p.usageLimit ?? 0,
       usageCount: p.usageCount ?? 0,
+      maxUsagePerCustomer: p.maxUsagePerCustomer ?? undefined,
+      freeNightStayRequired: p.freeNightStayRequired ?? undefined,
+      freeNightCount: p.freeNightCount ?? undefined,
+      flashSaleStartTime: p.flashSaleStartTime ?? undefined,
+      flashSaleEndTime: p.flashSaleEndTime ?? undefined,
       conditions: p.conditions ?? undefined,
       isActive: p.isActive,
       status,
@@ -245,8 +261,10 @@ export class PromotionsService {
       code: req.code.toUpperCase(),
       startDate: new Date(req.startDate),
       endDate: new Date(req.endDate),
-      discountType: req.discountType as RateAdjustmentType,
+      discountType: req.discountType,
       discountValue: req.discountValue,
+      freeNightStayRequired: req.freeNightStayRequired ?? null,
+      freeNightCount: req.freeNightCount ?? null,
       minimumStay: req.minimumStay,
       maximumStay: req.maximumStay,
       minimumAdvanceBookingDays: req.minimumAdvanceBookingDays,
@@ -255,6 +273,9 @@ export class PromotionsService {
       applicableChannels: req.applicableChannels,
       usageLimit: req.usageLimit ?? 0,
       usageCount: 0,
+      maxUsagePerCustomer: req.maxUsagePerCustomer ?? null,
+      flashSaleStartTime: req.flashSaleStartTime ?? null,
+      flashSaleEndTime: req.flashSaleEndTime ?? null,
       isActive: true,
     });
 
@@ -285,6 +306,65 @@ export class PromotionsService {
       return { isValid: false, promoCode: req.promotionCode, message: 'Promotion has reached its usage limit' };
     }
 
+    // Per-customer usage limit (D2: skip if no customerId)
+    if (promotion.maxUsagePerCustomer && req.customerId) {
+      const customerUsageCount = await this.promotionUsageRepository.count({
+        where: { promotionId: promotion.id, customerId: req.customerId, status: 'ACTIVE' },
+      });
+      if (customerUsageCount >= promotion.maxUsagePerCustomer) {
+        return {
+          isValid: false,
+          promoCode: req.promotionCode,
+          message: `Bạn đã sử dụng mã này ${customerUsageCount} lần. Tối đa ${promotion.maxUsagePerCustomer} lần/khách. (You have used this code ${customerUsageCount} time(s). Max ${promotion.maxUsagePerCustomer} per customer.)`,
+        };
+      }
+    }
+
+    // Flash sale time restriction (D4: hotel timezone)
+    if (promotion.flashSaleStartTime && promotion.flashSaleEndTime) {
+      let hotelTimezone = 'Asia/Ho_Chi_Minh';
+      try {
+        const hotelResponse = await firstValueFrom(
+          this.inventoryClient.send('inventory.hotel.findOne', { id: req.hotelId }).pipe(
+            timeout(3000),
+            catchError(() => of(null)),
+          ),
+        );
+        if (hotelResponse?.success && hotelResponse?.data?.timezone) {
+          hotelTimezone = hotelResponse.data.timezone;
+        }
+      } catch (e) {
+        this.logger.warn(`Failed to get hotel timezone, using default: ${(e as Error).message}`);
+      }
+
+      const hotelLocalTime = new Intl.DateTimeFormat('en-US', {
+        timeZone: hotelTimezone,
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).format(now);
+
+      const currentMinutes = this.parseTimeToMinutes(hotelLocalTime);
+      const startMinutes = this.parseTimeToMinutes(promotion.flashSaleStartTime);
+      const endMinutes = this.parseTimeToMinutes(promotion.flashSaleEndTime);
+
+      let inWindow: boolean;
+      if (startMinutes <= endMinutes) {
+        inWindow = currentMinutes >= startMinutes && currentMinutes < endMinutes;
+      } else {
+        // Overnight: e.g., 22:00 - 02:00
+        inWindow = currentMinutes >= startMinutes || currentMinutes < endMinutes;
+      }
+
+      if (!inWindow) {
+        return {
+          isValid: false,
+          promoCode: req.promotionCode,
+          message: `Khuyến mãi chỉ áp dụng từ ${promotion.flashSaleStartTime} đến ${promotion.flashSaleEndTime} (giờ khách sạn). (This promotion is only valid from ${promotion.flashSaleStartTime} to ${promotion.flashSaleEndTime} hotel local time.)`,
+        };
+      }
+    }
+
     const checkInDate = new Date(req.checkIn);
     const checkOutDate = new Date(req.checkOut);
     const stayLength = Math.ceil((checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24));
@@ -308,10 +388,26 @@ export class PromotionsService {
       return { isValid: false, promoCode: req.promotionCode, message: 'Promotion not valid for selected room type' };
     }
 
+    // Check minimum rooms requirement (group discount)
+    if (promotion.conditions?.minRooms && req.totalRooms) {
+      if (req.totalRooms < promotion.conditions.minRooms) {
+        return { isValid: false, promoCode: req.promotionCode, message: `Cần đặt tối thiểu ${promotion.conditions.minRooms} phòng. (Minimum ${promotion.conditions.minRooms} rooms required.)` };
+      }
+    }
+
     const originalAmount = req.bookingAmount;
     let applicableAmount = 0;
 
-    if (promotion.discountType === RateAdjustmentType.PERCENTAGE) {
+    if (promotion.discountType === 'FREE_NIGHT') {
+      const stayRequired = promotion.freeNightStayRequired || 3;
+      const freeCount = promotion.freeNightCount || 1;
+      if (stayLength < stayRequired) {
+        return { isValid: false, promoCode: req.promotionCode, message: `Cần ở tối thiểu ${stayRequired} đêm để được tặng ${freeCount} đêm. (Minimum ${stayRequired} nights required for ${freeCount} free night(s).)` };
+      }
+      // Estimate discount for preview (B1): freeCount * average per-night rate
+      const avgPerNight = originalAmount > 0 ? originalAmount / stayLength : 0;
+      applicableAmount = freeCount * avgPerNight;
+    } else if (promotion.discountType === 'PERCENTAGE') {
       applicableAmount = (originalAmount * Number(promotion.discountValue)) / 100;
     } else {
       applicableAmount = Number(promotion.discountValue);
@@ -322,40 +418,179 @@ export class PromotionsService {
       isValid: true,
       promotionId: promotion.id,
       promoCode: promotion.code,
-      discountType: promotion.discountType as 'PERCENTAGE' | 'FIXED',
+      discountType: promotion.discountType as 'PERCENTAGE' | 'FIXED' | 'FREE_NIGHT',
       discountValue: Number(promotion.discountValue),
       applicableAmount,
       finalAmount: originalAmount - applicableAmount,
-      message: `Promotion '${promotion.code}' applied successfully`,
+      message: promotion.discountType === 'FREE_NIGHT'
+        ? `Ở ${promotion.freeNightStayRequired} đêm tặng ${promotion.freeNightCount} đêm! (Stay ${promotion.freeNightStayRequired} nights, get ${promotion.freeNightCount} free!)`
+        : `Promotion '${promotion.code}' applied successfully`,
     };
   }
 
+  private parseTimeToMinutes(time: string): number {
+    const [h, m] = time.split(':').map(Number);
+    return h * 60 + (m || 0);
+  }
+
   /**
-   * Use a promotion — increment usage count.
-   * Requires tenantId to prevent cross-tenant manipulation.
+   * Use a promotion — increment usage count + create usage record.
    */
-  async usePromotion(promotionId: string, tenantId: string) {
-    this.logger.log(`Using promotion: ${promotionId} tenant=${tenantId}`);
+  async usePromotion(req: UsePromotionNatsRequest) {
+    this.logger.log(`Using promotion: ${req.promotionId} tenant=${req.tenantId} booking=${req.bookingId}`);
 
     const promotion = await this.promotionRepository.findOne({
-      where: { id: promotionId, isActive: true },
+      where: { id: req.promotionId, isActive: true },
     });
 
     if (!promotion) {
-      throw new NotFoundException(`Promotion ${promotionId} not found`);
+      throw new NotFoundException(`Promotion ${req.promotionId} not found`);
     }
 
-    if (promotion.tenantId !== tenantId) {
-      throw new ForbiddenException(`Access denied to promotion ${promotionId}`);
+    if (promotion.tenantId !== req.tenantId) {
+      throw new ForbiddenException(`Access denied to promotion ${req.promotionId}`);
     }
 
+    // Increment usage count
     promotion.usageCount = (promotion.usageCount || 0) + 1;
     if (promotion.usageLimit && promotion.usageCount >= promotion.usageLimit) {
       promotion.isActive = false;
     }
-
     await this.promotionRepository.save(promotion);
+
+    // Create usage record (idempotent — UNIQUE(promotionId, bookingId) prevents duplicates)
+    try {
+      const usage = this.promotionUsageRepository.create({
+        tenantId: req.tenantId,
+        promotionId: req.promotionId,
+        bookingId: req.bookingId,
+        customerId: req.customerId || null,
+        hotelId: req.hotelId,
+        discountAmount: req.discountAmount,
+        discountType: req.discountType,
+        originalAmount: req.originalAmount,
+        status: 'ACTIVE',
+      });
+      await this.promotionUsageRepository.save(usage);
+    } catch (e) {
+      // Duplicate — already recorded for this booking
+      this.logger.warn(`Promotion usage already recorded for booking ${req.bookingId}: ${e.message}`);
+    }
+
     return { promotionId: promotion.id, currentUses: promotion.usageCount, maxUses: promotion.usageLimit, isActive: promotion.isActive };
+  }
+
+  /**
+   * Reverse promotion usage — decrement usage count + mark usage as REVERSED.
+   * Called when booking is cancelled.
+   */
+  async unusePromotion(req: UnusePromotionNatsRequest) {
+    this.logger.log(`Reversing promotion usage: ${req.promotionId} booking=${req.bookingId}`);
+
+    // Find the usage record
+    const usage = await this.promotionUsageRepository.findOne({
+      where: { promotionId: req.promotionId, bookingId: req.bookingId, status: 'ACTIVE' },
+    });
+
+    if (!usage) {
+      this.logger.warn(`No active promotion usage found for promotion=${req.promotionId} booking=${req.bookingId}`);
+      return { promotionId: req.promotionId, currentUses: 0, isActive: true };
+    }
+
+    // Mark as reversed
+    usage.status = 'REVERSED';
+    usage.reversedAt = new Date();
+    await this.promotionUsageRepository.save(usage);
+
+    // Decrement usage count on promotion
+    const promotion = await this.promotionRepository.findOne({
+      where: { id: req.promotionId, tenantId: req.tenantId },
+    });
+
+    if (promotion) {
+      promotion.usageCount = Math.max(0, (promotion.usageCount || 0) - 1);
+      // Re-activate if was deactivated due to usage limit
+      if (promotion.usageLimit && promotion.usageCount < promotion.usageLimit && !promotion.isActive) {
+        promotion.isActive = true;
+        this.logger.log(`Re-activated promotion ${promotion.id} after usage reversal (${promotion.usageCount}/${promotion.usageLimit})`);
+      }
+      await this.promotionRepository.save(promotion);
+      return { promotionId: promotion.id, currentUses: promotion.usageCount, isActive: promotion.isActive };
+    }
+
+    return { promotionId: req.promotionId, currentUses: 0, isActive: false };
+  }
+
+  /**
+   * Get promotion usage history (only ACTIVE records).
+   */
+  async getPromotionUsage(req: GetPromotionUsageNatsRequest) {
+    const page = req.page || 1;
+    const limit = req.limit || 20;
+
+    const [data, total] = await this.promotionUsageRepository.findAndCount({
+      where: { promotionId: req.promotionId, tenantId: req.tenantId, status: 'ACTIVE' },
+      order: { usedAt: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+
+    return { data, total };
+  }
+
+  /**
+   * Get promotion analytics — aggregated usage stats.
+   */
+  async getPromotionAnalytics(req: any) {
+    const qb = this.promotionUsageRepository.createQueryBuilder('pu');
+    qb.where('pu.tenant_id = :tenantId', { tenantId: req.tenantId });
+    qb.andWhere('pu.status = :status', { status: 'ACTIVE' });
+
+    if (req.hotelId) qb.andWhere('pu.hotel_id = :hotelId', { hotelId: req.hotelId });
+    if (req.dateFrom) qb.andWhere('pu.used_at >= :dateFrom', { dateFrom: req.dateFrom });
+    if (req.dateTo) qb.andWhere('pu.used_at <= :dateTo', { dateTo: req.dateTo });
+    if (req.promotionId) qb.andWhere('pu.promotion_id = :promotionId', { promotionId: req.promotionId });
+
+    // Summary stats
+    const summary = await qb.clone()
+      .select('COUNT(*)', 'totalUsages')
+      .addSelect('COALESCE(SUM(pu.discount_amount), 0)', 'totalDiscount')
+      .addSelect('COUNT(DISTINCT pu.booking_id)', 'totalBookings')
+      .getRawOne();
+
+    // Top 10 promotions
+    const topPromotions = await qb.clone()
+      .select('pu.promotion_id', 'promotionId')
+      .addSelect('COUNT(*)', 'usages')
+      .addSelect('COALESCE(SUM(pu.discount_amount), 0)', 'totalDiscount')
+      .groupBy('pu.promotion_id')
+      .orderBy('usages', 'DESC')
+      .limit(10)
+      .getRawMany();
+
+    // Get promotion details (code, name) for top promotions
+    const enriched = await Promise.all(
+      topPromotions.map(async (tp: any) => {
+        const promo = await this.promotionRepository.findOne({
+          where: { id: tp.promotionId },
+          select: ['id', 'code', 'name'],
+        });
+        return {
+          promotionId: tp.promotionId,
+          code: promo?.code || 'N/A',
+          name: promo?.name || 'N/A',
+          usages: Number(tp.usages),
+          totalDiscount: Number(tp.totalDiscount),
+        };
+      }),
+    );
+
+    return {
+      totalUsages: Number(summary?.totalUsages || 0),
+      totalDiscount: Number(summary?.totalDiscount || 0),
+      totalBookings: Number(summary?.totalBookings || 0),
+      topPromotions: enriched,
+    };
   }
 
   /**
@@ -393,8 +628,10 @@ export class PromotionsService {
     if (req.code !== undefined) updateData.code = req.code.toUpperCase();
     if (req.startDate !== undefined) updateData.startDate = new Date(req.startDate);
     if (req.endDate !== undefined) updateData.endDate = new Date(req.endDate);
-    if (req.discountType !== undefined) updateData.discountType = req.discountType as RateAdjustmentType;
+    if (req.discountType !== undefined) updateData.discountType = req.discountType;
     if (req.discountValue !== undefined) updateData.discountValue = req.discountValue;
+    if ((req as any).freeNightStayRequired !== undefined) updateData.freeNightStayRequired = (req as any).freeNightStayRequired;
+    if ((req as any).freeNightCount !== undefined) updateData.freeNightCount = (req as any).freeNightCount;
     if (req.applicableRoomTypes !== undefined) updateData.applicableRoomTypes = req.applicableRoomTypes;
     if (req.applicableChannels !== undefined) updateData.applicableChannels = req.applicableChannels;
     if (req.minimumStay !== undefined) updateData.minimumStay = req.minimumStay;
@@ -403,6 +640,9 @@ export class PromotionsService {
     if (req.maximumAdvanceBookingDays !== undefined) updateData.maximumAdvanceBookingDays = req.maximumAdvanceBookingDays;
     if (req.blackoutDates !== undefined) updateData.blackoutDates = req.blackoutDates as any;
     if (req.usageLimit !== undefined) updateData.usageLimit = req.usageLimit;
+    if ((req as any).maxUsagePerCustomer !== undefined) updateData.maxUsagePerCustomer = (req as any).maxUsagePerCustomer;
+    if ((req as any).flashSaleStartTime !== undefined) updateData.flashSaleStartTime = (req as any).flashSaleStartTime;
+    if ((req as any).flashSaleEndTime !== undefined) updateData.flashSaleEndTime = (req as any).flashSaleEndTime;
     if (req.conditions !== undefined) updateData.conditions = req.conditions as any;
     if (req.isActive !== undefined) updateData.isActive = req.isActive;
 

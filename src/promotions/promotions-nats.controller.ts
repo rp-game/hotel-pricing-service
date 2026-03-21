@@ -13,6 +13,9 @@ import {
   DeletePromotionNatsResponse,
   ValidatePromotionRequest,
   ValidatePromotionNatsResponse,
+  UsePromotionNatsRequest,
+  UnusePromotionNatsRequest,
+  GetPromotionUsageNatsRequest,
 } from '@hotel/contracts/pricing';
 import { NatsResponseHelper } from '../common/nats-response.helper';
 
@@ -107,6 +110,54 @@ export class PromotionsNatsController {
       return NatsResponseHelper.success(result);
     } catch (error) {
       this.logger.error(`NATS handleValidatePromotion error: ${error.message}`);
+      return NatsResponseHelper.fromError(error);
+    }
+  }
+
+  @MessagePattern('pricing.promotions.use')
+  async handleUsePromotion(@Payload() data: UsePromotionNatsRequest): Promise<any> {
+    this.logger.log(`NATS handleUsePromotion: promotion=${data.promotionId} booking=${data.bookingId}`);
+    try {
+      const result = await this.promotionsService.usePromotion(data);
+      return NatsResponseHelper.success(result);
+    } catch (error) {
+      this.logger.error(`NATS handleUsePromotion error: ${error.message}`);
+      return NatsResponseHelper.fromError(error);
+    }
+  }
+
+  @MessagePattern('pricing.promotions.unuse')
+  async handleUnusePromotion(@Payload() data: UnusePromotionNatsRequest): Promise<any> {
+    this.logger.log(`NATS handleUnusePromotion: promotion=${data.promotionId} booking=${data.bookingId}`);
+    try {
+      const result = await this.promotionsService.unusePromotion(data);
+      return NatsResponseHelper.success(result);
+    } catch (error) {
+      this.logger.error(`NATS handleUnusePromotion error: ${error.message}`);
+      return NatsResponseHelper.fromError(error);
+    }
+  }
+
+  @MessagePattern('pricing.promotions.usage')
+  async handleGetPromotionUsage(@Payload() data: GetPromotionUsageNatsRequest): Promise<any> {
+    this.logger.log(`NATS handleGetPromotionUsage: promotion=${data.promotionId}`);
+    try {
+      const result = await this.promotionsService.getPromotionUsage(data);
+      return NatsResponseHelper.success(result);
+    } catch (error) {
+      this.logger.error(`NATS handleGetPromotionUsage error: ${error.message}`);
+      return NatsResponseHelper.fromError(error);
+    }
+  }
+
+  @MessagePattern('pricing.promotions.analytics')
+  async handleGetPromotionAnalytics(@Payload() data: any): Promise<any> {
+    this.logger.log(`NATS handleGetPromotionAnalytics: tenant=${data.tenantId}`);
+    try {
+      const result = await this.promotionsService.getPromotionAnalytics(data);
+      return NatsResponseHelper.success(result);
+    } catch (error) {
+      this.logger.error(`NATS handleGetPromotionAnalytics error: ${error.message}`);
       return NatsResponseHelper.fromError(error);
     }
   }

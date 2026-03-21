@@ -42,6 +42,11 @@ export class CalculateRateDto {
   @IsString()
   promoCode?: string;
 
+  @ApiPropertyOptional({ description: 'Pre-validated promotion ID — skips auto-find, uses this specific promotion' })
+  @IsOptional()
+  @IsUUID()
+  promotionId?: string;
+
   @ApiPropertyOptional({ description: 'Corporate client ID', example: 'CORP001' })
   @IsOptional()
   @IsString()
