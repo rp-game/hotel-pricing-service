@@ -16,3 +16,5 @@ export * from './meal-plan-rate.entity';
 export * from './hourly-pricing-rule.entity';
 export * from './hourly-peak-period.entity';
 export * from './rate-plan-history.entity';
+export * from './promotion-usage.entity';
+export * from './voucher.entity';

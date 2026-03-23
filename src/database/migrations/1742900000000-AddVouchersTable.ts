@@ -3,7 +3,7 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 export class AddVouchersTable1742900000000 implements MigrationInterface {
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
-      CREATE TABLE vouchers (
+      CREATE TABLE IF NOT EXISTS vouchers (
         id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
         tenant_id UUID NOT NULL,
         hotel_id UUID,
@@ -28,10 +28,10 @@ export class AddVouchersTable1742900000000 implements MigrationInterface {
       )
     `);
 
-    await queryRunner.query(`CREATE UNIQUE INDEX uq_voucher_tenant_code ON vouchers(tenant_id, code)`);
-    await queryRunner.query(`CREATE INDEX idx_voucher_tenant_status ON vouchers(tenant_id, status)`);
-    await queryRunner.query(`CREATE INDEX idx_voucher_batch ON vouchers(batch_id)`);
-    await queryRunner.query(`CREATE INDEX idx_voucher_issued_to ON vouchers(issued_to_customer_id)`);
+    await queryRunner.query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_voucher_tenant_code ON vouchers(tenant_id, code)`);
+    await queryRunner.query(`CREATE INDEX IF NOT EXISTS idx_voucher_tenant_status ON vouchers(tenant_id, status)`);
+    await queryRunner.query(`CREATE INDEX IF NOT EXISTS idx_voucher_batch ON vouchers(batch_id)`);
+    await queryRunner.query(`CREATE INDEX IF NOT EXISTS idx_voucher_issued_to ON vouchers(issued_to_customer_id)`);
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
