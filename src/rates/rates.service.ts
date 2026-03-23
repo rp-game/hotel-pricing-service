@@ -1,7 +1,7 @@
 import { Injectable, Logger, Inject } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ClientProxy } from '@nestjs/microservices';
-import { Repository, Between, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
+import { Repository, Between, LessThanOrEqual, MoreThanOrEqual, In } from 'typeorm';
 import { firstValueFrom } from 'rxjs';
 import { GetRatesDto } from './dto/get-rates.dto';
 import { CalculateRateDto } from './dto/calculate-rate.dto';
@@ -17,6 +17,8 @@ import { DynamicPricingRule } from '../database/entities/dynamic-pricing-rule.en
 import { OccupancyData } from '../database/entities/occupancy-data.entity';
 import { Promotion } from '../database/entities/promotion.entity';
 import { ChannelRateOverride } from '../database/entities/channel-rate-override.entity';
+import { RatePlan } from '../database/entities/rate-plan.entity';
+import { CalculateRateForPlansRequest, CalculateRateForPlansResponse } from '@hotel/contracts/pricing/nats';
 import { YieldManagementService } from '../yield-management/yield-management.service';
 import { RateAdjustmentType } from '../common/enums/rate-adjustment-type.enum';
 import { RoomTypeBaseRatesService } from '../room-type-base-rates/room-type-base-rates.service';
@@ -39,6 +41,8 @@ export class RatesService {
     private promotionRepository: Repository<Promotion>,
     @InjectRepository(ChannelRateOverride)
     public channelRateOverrideRepository: Repository<ChannelRateOverride>, // Public for NATS controller access
+    @InjectRepository(RatePlan)
+    private ratePlanRepository: Repository<RatePlan>,
     private yieldManagementService: YieldManagementService,
     private roomTypeBaseRatesService: RoomTypeBaseRatesService,
     private hourlyPricingService: HourlyPricingService,
@@ -258,7 +262,7 @@ export class RatesService {
   async calculateRate(calculateRateDto: CalculateRateDto): Promise<DynamicRateCalculation> {
     this.logger.log(`Calculating rates with params: ${JSON.stringify(calculateRateDto)}`);
 
-    const { tenantId, hotelId, roomTypeId, checkIn, checkOut, guests, bookingType, startTime, endTime, promotionId } = calculateRateDto;
+    const { tenantId, hotelId, roomTypeId, checkIn, checkOut, guests, bookingType, startTime, endTime, promotionId, ratePlanId } = calculateRateDto;
 
     // Determine if this is an hourly booking (default to OVERNIGHT for backward compatibility)
     const isHourlyBooking = bookingType === 'HOURLY';
@@ -296,6 +300,7 @@ export class RatesService {
       taxes: 0,
       taxBreakdown: undefined as { serviceCharge: { rate: number; amount: number }; vat: { rate: number; amount: number } } | undefined,
       grossAmount: 0,
+      ratePlanAdjustment: undefined as { ratePlanId: string; ratePlanName: string; type: string; value: number; originalAmount: number; adjustedAmount: number } | undefined,
     };
     let adjustmentDetails: string[] = [];
 
@@ -333,6 +338,7 @@ export class RatesService {
             taxes: 0,
             taxBreakdown: undefined,
             grossAmount: 0,
+            ratePlanAdjustment: undefined,
           };
           adjustmentDetails = [
             `Tiered blocks: ${calculation.breakdown.blocks.map(b => `${b.blockName} = ${b.charge} VND`).join(', ')}`,
@@ -390,20 +396,47 @@ export class RatesService {
         tenantId, hotelId, roomTypeId, checkIn, checkOut, effectiveRate
       );
 
-      // 5. Apply promotion discounts (works for both, but typically for OVERNIGHT)
-      const promotionDiscount = await this.calculatePromotionDiscounts(
-        tenantId, hotelId, roomTypeId, checkIn, checkOut, guests, promotionId, perNightRates
-      );
-
+      // 5. Apply seasonal adjustment first
       breakdown.seasonalAdjustment = seasonalAdjustment;
-      breakdown.promotionDiscount = promotionDiscount;
-
-      // Apply seasonal adjustment first
       this.logger.log(`Before seasonal adjustment: finalRate=${finalRate}, seasonalAdjustment=${seasonalAdjustment}`);
       finalRate += seasonalAdjustment;
       this.logger.log(`After seasonal adjustment: finalRate=${finalRate}`);
 
-      // Apply promotion discount
+      // 6. Rate Plan Derivation (D4: derivation BEFORE promotion)
+      let ratePlanAdjustmentBreakdown = undefined;
+      if (ratePlanId) {
+        const ratePlan = await this.ratePlanRepository.findOne({ where: { id: ratePlanId } });
+        if (ratePlan?.type === 'DERIVED' && ratePlan.derivationValue != null) {
+          const originalAmount = finalRate;
+          if (ratePlan.derivationType === 'PERCENTAGE') {
+            finalRate = finalRate * (1 + Number(ratePlan.derivationValue) / 100);
+          }
+          if (ratePlan.derivationType === 'AMOUNT') {
+            finalRate = finalRate + Number(ratePlan.derivationValue) * nights;
+          }
+          finalRate = Math.round(finalRate);
+          ratePlanAdjustmentBreakdown = {
+            ratePlanId: ratePlan.id,
+            ratePlanName: ratePlan.name,
+            type: ratePlan.derivationType,
+            value: Number(ratePlan.derivationValue),
+            // Per-night amounts
+            originalAmount,
+            adjustedAmount: finalRate,
+            // Total amounts (per-night × nights) — backward compat with booking-service + e2e tests
+            originalTotal: Math.round(originalAmount * nights),
+            adjustedTotal: Math.round(finalRate * nights),
+          };
+          this.logger.log(`Rate plan derivation applied: ${ratePlan.name} (${ratePlan.derivationType} ${ratePlan.derivationValue}), ${originalAmount} → ${finalRate}`);
+        }
+      }
+
+      // 7. Apply promotion discounts (D4: promotion AFTER derivation)
+      const promotionDiscount = await this.calculatePromotionDiscounts(
+        tenantId, hotelId, roomTypeId, checkIn, checkOut, guests, promotionId, perNightRates
+      );
+
+      breakdown.promotionDiscount = promotionDiscount;
       finalRate += promotionDiscount; // Note: promotions are typically negative values
 
       // Apply occupancy-based adjustment
@@ -448,6 +481,11 @@ export class RatesService {
       }
 
       adjustmentDetails = adjustments.details;
+
+      // Add rate plan adjustment to breakdown
+      if (ratePlanAdjustmentBreakdown) {
+        breakdown.ratePlanAdjustment = ratePlanAdjustmentBreakdown;
+      }
     }
 
     // Round to 2 decimal places
@@ -474,8 +512,65 @@ export class RatesService {
       baseRate: effectiveRate,
       calculatedRate: finalRate,
       currency: 'VND',
-      breakdown,
+      breakdown: breakdown as any,
       adjustmentDetails,
+    };
+  }
+
+  /**
+   * Batch calculate rates for multiple rate plans.
+   * Used by frontend to display rate plan options with prices.
+   * Does NOT apply promotions — only base + seasonal + dynamic + LOS + derivation.
+   */
+  async calculateRateForPlans(request: CalculateRateForPlansRequest): Promise<CalculateRateForPlansResponse> {
+    // 1. Tính giá nền 1 lần KHÔNG có promotion/ratePlan (D9 — tối ưu)
+    const baseResult = await this.calculateRate({
+      tenantId: request.tenantId,
+      hotelId: request.hotelId,
+      roomTypeId: request.roomTypeId,
+      checkIn: request.checkIn,
+      checkOut: request.checkOut,
+      guests: request.guests,
+    } as CalculateRateDto);
+
+    const nights = baseResult.nights || baseResult.units || 1;
+
+    // 2. Lookup tất cả rate plans
+    const ratePlans = await this.ratePlanRepository.find({
+      where: { id: In(request.ratePlanIds) },
+    });
+
+    // 3. Apply derivation per plan (D7: percentage trước, amount sau)
+    const plans = ratePlans.map(rp => {
+      let finalRate = Number(baseResult.calculatedRate);
+      let derivation = undefined;
+      if (rp.type === 'DERIVED' && rp.derivationValue != null) {
+        if (rp.derivationType === 'PERCENTAGE') {
+          finalRate = finalRate * (1 + Number(rp.derivationValue) / 100);
+        }
+        if (rp.derivationType === 'AMOUNT') {
+          finalRate = finalRate + Number(rp.derivationValue) * nights;
+        }
+        finalRate = Math.round(finalRate);
+        derivation = { type: rp.derivationType as 'PERCENTAGE' | 'AMOUNT', value: Number(rp.derivationValue) };
+      }
+      return {
+        ratePlanId: rp.id,
+        ratePlanName: rp.name,
+        finalRate,
+        perNightRate: nights > 0 ? Math.round(finalRate / nights) : finalRate,
+        derivation,
+      };
+    });
+
+    return {
+      baseRate: Number(baseResult.calculatedRate),
+      nights,
+      taxConfiguration: baseResult.breakdown?.taxBreakdown ? {
+        vatRate: (baseResult.breakdown.taxBreakdown as any).vat?.rate || 0,
+        serviceChargeRate: (baseResult.breakdown.taxBreakdown as any).serviceCharge?.rate || 0,
+      } : undefined,
+      plans,
     };
   }
 
@@ -633,6 +728,15 @@ export class RatesService {
             ratesByRoom.get(rate.roomTypeId).push(rate);
           }
           
+          // Pre-load channel rate mappings for markup (D2)
+          const channelMappings = await this.ratePlanRepository.manager.getRepository('channel_rate_mappings').find({
+            where: { channelProvider: provider.providerType, isActive: true },
+          }) as any[];
+          const mappingByRatePlan = new Map<string, any>();
+          for (const m of channelMappings) {
+            mappingByRatePlan.set(m.ratePlanId, m);
+          }
+
           // Build updates array
           const updates = [];
           for (const [roomTypeId, roomRates] of ratesByRoom.entries()) {
@@ -641,12 +745,28 @@ export class RatesService {
               // Extract restrictions from JSONB fields
               const lengthOfStayRules = rate.lengthOfStayRules || {};
 
+              // Apply channel markup from ChannelRateMapping (D2)
+              let effectiveRate = Number(rate.basePrice);
+              const mapping = mappingByRatePlan.get(rate.ratePlanId);
+              if (mapping?.pricingConfig?.markupType) {
+                const { markupType, markupValue, minRate, maxRate } = mapping.pricingConfig;
+                if (markupType === 'PERCENTAGE' && markupValue) {
+                  effectiveRate = effectiveRate * (1 + markupValue / 100);
+                } else if (markupType === 'FIXED' && markupValue) {
+                  effectiveRate = effectiveRate + markupValue;
+                }
+                if (minRate) effectiveRate = Math.max(effectiveRate, minRate);
+                if (maxRate) effectiveRate = Math.min(effectiveRate, maxRate);
+                effectiveRate = Math.round(effectiveRate);
+                this.logger.log(`Channel markup applied: ${rate.basePrice} → ${effectiveRate} (${markupType} ${markupValue} for ${provider.providerType})`);
+              }
+
               updates.push({
                 internalRoomId: roomTypeId,
-                internalRatePlanId: roomTypeId, // Use roomTypeId as rate plan ID (can be enhanced with separate rate plan entity)
+                internalRatePlanId: rate.ratePlanId || roomTypeId,
                 date_from: rate.startDate.toISOString().split('T')[0],
                 date_to: rate.endDate.toISOString().split('T')[0],
-                rate: Number(rate.basePrice),
+                rate: effectiveRate,
                 inventory: 10, // Default inventory (should be fetched from inventory-service in future)
                 restrictions: {
                   min_stay: lengthOfStayRules.minStay || 1,

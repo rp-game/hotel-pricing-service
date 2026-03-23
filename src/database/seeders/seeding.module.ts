@@ -5,6 +5,7 @@ import { RatePlan } from '../entities/rate-plan.entity';
 import { RatePlanPricing } from '../entities/rate-plan-pricing.entity';
 import { SeasonalRate } from '../entities/seasonal-rate.entity';
 import { Promotion } from '../entities/promotion.entity';
+import { ChannelRateMapping } from '../entities/channel-rate-mapping.entity';
 import { PricingSeeder } from './pricing.seeder';
 
 @Module({
@@ -14,7 +15,8 @@ import { PricingSeeder } from './pricing.seeder';
       RatePlan,
       RatePlanPricing,
       SeasonalRate,
-      Promotion
+      Promotion,
+      ChannelRateMapping,
     ])
   ],
   providers: [

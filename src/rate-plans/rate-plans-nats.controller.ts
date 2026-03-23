@@ -122,6 +122,8 @@ export class RatePlansNatsController {
         includeAllCorporate: data.includeAllCorporate,
         checkInDate: data.checkInDate,
         checkOutDate: data.checkOutDate,
+        accountId: data.accountId,
+        accountType: data.accountType,
       });
       return {
         success: true,

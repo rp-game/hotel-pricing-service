@@ -80,4 +80,14 @@ export class CalculateRateDto {
     vatRate: number;
     serviceChargeRate: number;
   };
+
+  @ApiPropertyOptional({ description: 'Rate plan ID — if provided, applies derivation in pipeline' })
+  @IsOptional()
+  @IsUUID()
+  ratePlanId?: string;
+
+  @ApiPropertyOptional({ description: 'Booking source (WALK_IN, WEBSITE, OTA, CORPORATE, TRAVEL_AGENT, DIRECT)' })
+  @IsOptional()
+  @IsString()
+  source?: string;
 }

@@ -108,7 +108,9 @@ export class RatesNatsController {
         loyaltyId: payload.loyaltyId,
         bookingType: payload.bookingType,
         startTime: payload.startTime,
-        endTime: payload.endTime
+        endTime: payload.endTime,
+        ratePlanId: payload.ratePlanId,
+        source: payload.source,
       };
 
       const result = await this.ratesService.calculateRate(serviceDto);
@@ -118,6 +120,21 @@ export class RatesNatsController {
       return NatsResponseHelper.error(
         `Không thể tính giá phòng: ${error.message}`,
         `Failed to calculate rate: ${error.message}`
+      );
+    }
+  }
+
+  @MessagePattern('pricing.rates.calculateForPlans')
+  async calculateRateForPlans(@Payload() payload: any) {
+    this.logger.log(`NATS calculateRateForPlans: Room ${payload.roomTypeId}, ${payload.ratePlanIds?.length || 0} plans`);
+    try {
+      const result = await this.ratesService.calculateRateForPlans(payload);
+      return NatsResponseHelper.success({ data: result });
+    } catch (error) {
+      this.logger.error(`NATS Failed to calculate rates for plans: ${error.message}`, error.stack);
+      return NatsResponseHelper.error(
+        `Không thể tính giá cho các gói giá: ${error.message}`,
+        `Failed to calculate rates for plans: ${error.message}`
       );
     }
   }

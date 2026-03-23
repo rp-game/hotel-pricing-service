@@ -10,6 +10,7 @@ import { DynamicPricingRule } from '../database/entities/dynamic-pricing-rule.en
 import { OccupancyData } from '../database/entities/occupancy-data.entity';
 import { Promotion } from '../database/entities/promotion.entity';
 import { ChannelRateOverride } from '../database/entities/channel-rate-override.entity';
+import { RatePlan } from '../database/entities/rate-plan.entity';
 import { YieldManagementModule } from '../yield-management/yield-management.module';
 import { RatePlansModule } from '../rate-plans/rate-plans.module';
 import { RoomTypeBaseRatesModule } from '../room-type-base-rates/room-type-base-rates.module';
@@ -18,7 +19,7 @@ import { HourlyPricingModule } from '../hourly-pricing/hourly-pricing.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([RatePlanPricing, SeasonalRate, DynamicPricingRule, OccupancyData, Promotion, ChannelRateOverride]),
+    TypeOrmModule.forFeature([RatePlanPricing, SeasonalRate, DynamicPricingRule, OccupancyData, Promotion, ChannelRateOverride, RatePlan]),
     YieldManagementModule,
     RatePlansModule,
     RoomTypeBaseRatesModule,

@@ -7,6 +7,7 @@ import { RatePlan } from '../entities/rate-plan.entity';
 import { RatePlanPricing } from '../entities/rate-plan-pricing.entity';
 import { SeasonalRate } from '../entities/seasonal-rate.entity';
 import { Promotion } from '../entities/promotion.entity';
+import { ChannelRateMapping } from '../entities/channel-rate-mapping.entity';
 import { RateAdjustmentType } from '../../common/enums/rate-adjustment-type.enum';
 
 @Injectable()
@@ -22,7 +23,9 @@ export class PricingSeeder extends BaseSeeder {
     @InjectRepository(SeasonalRate)
     private readonly seasonalRateRepository: Repository<SeasonalRate>,
     @InjectRepository(Promotion)
-    private readonly promotionRepository: Repository<Promotion>
+    private readonly promotionRepository: Repository<Promotion>,
+    @InjectRepository(ChannelRateMapping)
+    private readonly channelRateMappingRepository: Repository<ChannelRateMapping>,
   ) {
     super(dataSource);
   }
@@ -33,6 +36,7 @@ export class PricingSeeder extends BaseSeeder {
     await this.seedBaseRates(options);
     await this.seedSeasonalRates(options);
     await this.seedPromotions(options);
+    await this.seedChannelRateMappings(options);
   }
 
   // Fixed seed ID for the default BAR rate plan
@@ -1120,5 +1124,64 @@ export class PricingSeeder extends BaseSeeder {
 
     await this.promotionRepository.save(promotions);
     this.logComplete('Promotions', promotions.length);
+  }
+
+  private async seedChannelRateMappings(options?: any): Promise<void> {
+    this.logStart('Channel Rate Mappings');
+
+    const existingCount = await this.channelRateMappingRepository.count();
+    if (existingCount > 0 && !options?.reset) {
+      this.logSkip('Channel Rate Mappings', `${existingCount} records already exist`);
+      return;
+    }
+
+    if (options?.reset && existingCount > 0) {
+      await this.clearTable('channel_rate_mappings');
+    }
+
+    const mappings: Partial<ChannelRateMapping>[] = [
+      {
+        id: '950e8400-e29b-41d4-a716-446655440201',
+        ratePlanId: this.DEFAULT_RATE_PLAN_ID,
+        channelProvider: 'STAAH',
+        channelName: 'Booking.com',
+        externalRateId: 'STAAH_BAR_BCOM',
+        isActive: true,
+        pricingConfig: {
+          markupType: 'PERCENTAGE',
+          markupValue: 15,
+          commissionIncluded: false,
+        } as any,
+      },
+      {
+        id: '950e8400-e29b-41d4-a716-446655440202',
+        ratePlanId: this.DEFAULT_RATE_PLAN_ID,
+        channelProvider: 'STAAH',
+        channelName: 'Agoda',
+        externalRateId: 'STAAH_BAR_AGODA',
+        isActive: true,
+        pricingConfig: {
+          markupType: 'PERCENTAGE',
+          markupValue: 18,
+          commissionIncluded: false,
+        } as any,
+      },
+      {
+        id: '950e8400-e29b-41d4-a716-446655440203',
+        ratePlanId: this.DEFAULT_RATE_PLAN_ID,
+        channelProvider: 'STAAH',
+        channelName: 'Traveloka',
+        externalRateId: 'STAAH_BAR_TRAVELOKA',
+        isActive: true,
+        pricingConfig: {
+          markupType: 'PERCENTAGE',
+          markupValue: 12,
+          commissionIncluded: false,
+        } as any,
+      },
+    ];
+
+    await this.channelRateMappingRepository.save(mappings);
+    this.logComplete('Channel Rate Mappings', mappings.length);
   }
 }

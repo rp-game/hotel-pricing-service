@@ -83,6 +83,16 @@ export class RatePlanService {
       }
     }
 
+    // Validate accountType (D3)
+    if (dto.accountType) {
+      if (dto.type !== 'DERIVED') {
+        throw new BadRequestException('accountType can only be set on DERIVED rate plans');
+      }
+      if (dto.accountType !== 'GOVERNMENT' && !dto.accountId) {
+        throw new BadRequestException('accountId is required for CORPORATE and TRAVEL_AGENT rate plans');
+      }
+    }
+
     // Validate blackout periods (B4 fix)
     if (dto.blackoutPeriods) {
       for (const bp of dto.blackoutPeriods) {
@@ -105,8 +115,10 @@ export class RatePlanService {
       mealPlan: (dto.mealPlan as RatePlan['mealPlan']) ?? null,
       paymentType: (dto.paymentType as RatePlan['paymentType']) ?? null,
       depositPercent: dto.depositPercent ?? null,
-      corporateAccountId: dto.corporateAccountId || null,
+      corporateAccountId: dto.corporateAccountId || dto.accountId || null,
       corporateAccountName: corporateAccountName,
+      accountId: dto.accountId || dto.corporateAccountId || null,
+      accountType: dto.accountType || (dto.corporateAccountId ? 'CORPORATE' : null),
       validFrom: dto.validFrom || null,
       validTo: dto.validTo || null,
       blackoutPeriods: dto.blackoutPeriods || null,
@@ -158,6 +170,8 @@ export class RatePlanService {
     includeAllCorporate?: boolean;
     checkInDate?: string;
     checkOutDate?: string;
+    accountId?: string;
+    accountType?: string;
   }): Promise<RatePlan[]> {
     const qb = this.ratePlanRepository.createQueryBuilder('rp')
       .where('rp.tenantId = :tenantId', { tenantId })
@@ -167,16 +181,24 @@ export class RatePlanService {
       .leftJoinAndSelect('rp.channelMappings', 'cm');
 
     if (!options?.includeAllCorporate) {
-      if (options?.corporateAccountId) {
-        // Corporate booking context: public + this account's plans
+      if (options?.accountId) {
+        // New D3: filter by accountId (public + this account's plans)
+        qb.andWhere('(rp.accountId IS NULL OR rp.accountId = :accountId)', { accountId: options.accountId });
+      } else if (options?.corporateAccountId) {
+        // Backward compatible: old corporateAccountId filter
         qb.andWhere('(rp.corporateAccountId IS NULL OR rp.corporateAccountId = :caId)',
           { caId: options.corporateAccountId });
       } else {
-        // Default: public plans only (no corporate)
+        // Default: public plans only
+        qb.andWhere('rp.accountId IS NULL');
         qb.andWhere('rp.corporateAccountId IS NULL');
       }
     }
     // else: includeAllCorporate=true → no filter, return everything (admin view)
+
+    if (options?.accountType) {
+      qb.andWhere('rp.accountType = :accountType', { accountType: options.accountType });
+    }
 
     // Validity date filter: hide expired rate plans
     if (options?.checkInDate) {

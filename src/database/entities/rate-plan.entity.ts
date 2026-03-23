@@ -121,6 +121,14 @@ export class RatePlan {
   @Column({ type: 'varchar', length: 200, nullable: true })
   corporateAccountName: string | null;
 
+  @Column('uuid', { nullable: true })
+  @Index('idx_rate_plans_account_id')
+  accountId: string | null;
+
+  @Column({ type: 'varchar', length: 50, nullable: true })
+  @Index('idx_rate_plans_account_type')
+  accountType: 'CORPORATE' | 'TRAVEL_AGENT' | 'GOVERNMENT' | null;
+
   @Column({ type: 'date', nullable: true })
   validFrom: string | null;
 
