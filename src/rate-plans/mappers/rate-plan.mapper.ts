@@ -31,6 +31,7 @@ export class RatePlanMapper {
       validTo: entity.validTo ?? null,
       blackoutPeriods: entity.blackoutPeriods ?? null,
       isActive: entity.isActive,
+      isAllotmentRate: entity.isAllotmentRate ?? false,
       createdAt: entity.createdAt.toISOString(),
       updatedAt: entity.updatedAt.toISOString(),
     };

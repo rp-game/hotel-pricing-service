@@ -292,18 +292,18 @@ export class PromotionsService {
     const found = await this.findByCode(req.tenantId, req.hotelId, req.promotionCode, req.chainId);
 
     if (!found) {
-      return { isValid: false, promoCode: req.promotionCode, message: 'Promotion code not found or inactive' };
+      return { isValid: false, promoCode: req.promotionCode, errorCode: 'NOT_FOUND', message: 'Promotion code not found or inactive' };
     }
 
     const { promotion } = found;
     const now = new Date();
 
     if (now < new Date(promotion.startDate) || now > new Date(promotion.endDate)) {
-      return { isValid: false, promoCode: req.promotionCode, message: 'Promotion is not currently valid' };
+      return { isValid: false, promoCode: req.promotionCode, errorCode: 'EXPIRED', message: 'Promotion is not currently valid' };
     }
 
     if (promotion.usageLimit && promotion.usageCount >= promotion.usageLimit) {
-      return { isValid: false, promoCode: req.promotionCode, message: 'Promotion has reached its usage limit' };
+      return { isValid: false, promoCode: req.promotionCode, errorCode: 'USAGE_LIMIT', message: 'Promotion has reached its usage limit' };
     }
 
     // Per-customer usage limit (D2: skip if no customerId)
@@ -315,7 +315,9 @@ export class PromotionsService {
         return {
           isValid: false,
           promoCode: req.promotionCode,
-          message: `Bạn đã sử dụng mã này ${customerUsageCount} lần. Tối đa ${promotion.maxUsagePerCustomer} lần/khách. (You have used this code ${customerUsageCount} time(s). Max ${promotion.maxUsagePerCustomer} per customer.)`,
+          errorCode: 'CUSTOMER_LIMIT',
+          message: `Max ${promotion.maxUsagePerCustomer} per customer. Used: ${customerUsageCount}.`,
+          params: { max: promotion.maxUsagePerCustomer, used: customerUsageCount },
         };
       }
     }
@@ -360,7 +362,9 @@ export class PromotionsService {
         return {
           isValid: false,
           promoCode: req.promotionCode,
-          message: `Khuyến mãi chỉ áp dụng từ ${promotion.flashSaleStartTime} đến ${promotion.flashSaleEndTime} (giờ khách sạn). (This promotion is only valid from ${promotion.flashSaleStartTime} to ${promotion.flashSaleEndTime} hotel local time.)`,
+          errorCode: 'FLASH_SALE_TIME',
+          message: `Only valid from ${promotion.flashSaleStartTime} to ${promotion.flashSaleEndTime} hotel local time.`,
+          params: { start: promotion.flashSaleStartTime, end: promotion.flashSaleEndTime },
         };
       }
     }
@@ -370,28 +374,28 @@ export class PromotionsService {
     const stayLength = Math.ceil((checkOutDate.getTime() - checkInDate.getTime()) / (1000 * 60 * 60 * 24));
 
     if (promotion.minimumStay && stayLength < promotion.minimumStay) {
-      return { isValid: false, promoCode: req.promotionCode, message: `Requires minimum ${promotion.minimumStay} nights` };
+      return { isValid: false, promoCode: req.promotionCode, errorCode: 'MIN_STAY', message: `Requires minimum ${promotion.minimumStay} nights`, params: { min: promotion.minimumStay } };
     }
 
     if (promotion.maximumStay && stayLength > promotion.maximumStay) {
-      return { isValid: false, promoCode: req.promotionCode, message: `Allows maximum ${promotion.maximumStay} nights` };
+      return { isValid: false, promoCode: req.promotionCode, errorCode: 'MAX_STAY', message: `Allows maximum ${promotion.maximumStay} nights`, params: { max: promotion.maximumStay } };
     }
 
     if (promotion.minimumAdvanceBookingDays) {
       const daysDiff = Math.ceil((checkInDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
       if (daysDiff < promotion.minimumAdvanceBookingDays) {
-        return { isValid: false, promoCode: req.promotionCode, message: `Must book at least ${promotion.minimumAdvanceBookingDays} days in advance` };
+        return { isValid: false, promoCode: req.promotionCode, errorCode: 'ADVANCE_BOOKING', message: `Must book at least ${promotion.minimumAdvanceBookingDays} days in advance`, params: { days: promotion.minimumAdvanceBookingDays } };
       }
     }
 
     if (promotion.applicableRoomTypes?.length && req.roomTypeId && !promotion.applicableRoomTypes.includes(req.roomTypeId)) {
-      return { isValid: false, promoCode: req.promotionCode, message: 'Promotion not valid for selected room type' };
+      return { isValid: false, promoCode: req.promotionCode, errorCode: 'ROOM_TYPE', message: 'Promotion not valid for selected room type' };
     }
 
     // Check minimum rooms requirement (group discount)
     if (promotion.conditions?.minRooms && req.totalRooms) {
       if (req.totalRooms < promotion.conditions.minRooms) {
-        return { isValid: false, promoCode: req.promotionCode, message: `Cần đặt tối thiểu ${promotion.conditions.minRooms} phòng. (Minimum ${promotion.conditions.minRooms} rooms required.)` };
+        return { isValid: false, promoCode: req.promotionCode, errorCode: 'MIN_ROOMS', message: `Minimum ${promotion.conditions.minRooms} rooms required.`, params: { min: promotion.conditions.minRooms } };
       }
     }
 

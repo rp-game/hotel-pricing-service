@@ -122,6 +122,7 @@ export class RatePlanService {
       validFrom: dto.validFrom || null,
       validTo: dto.validTo || null,
       blackoutPeriods: dto.blackoutPeriods || null,
+      isAllotmentRate: dto.isAllotmentRate ?? false,
       isActive: true,
     });
 
@@ -172,20 +173,26 @@ export class RatePlanService {
     checkOutDate?: string;
     accountId?: string;
     accountType?: string;
+    allotmentRatePlanIds?: string[];
   }): Promise<RatePlan[]> {
     const qb = this.ratePlanRepository.createQueryBuilder('rp')
       .where('rp.tenantId = :tenantId', { tenantId })
-      .andWhere('rp.hotelId = :hotelId', { hotelId })
       .andWhere('rp.isActive = true')
       .leftJoinAndSelect('rp.parentRatePlan', 'parent')
       .leftJoinAndSelect('rp.channelMappings', 'cm');
+    if (hotelId) {
+      qb.andWhere('rp.hotelId = :hotelId', { hotelId });
+    }
 
-    if (!options?.includeAllCorporate) {
+    if (options?.includeAllCorporate && options?.corporateAccountId) {
+      // Strict CA view (e.g. CA detail tab): only plans belonging to this CA
+      qb.andWhere('rp.corporateAccountId = :caId', { caId: options.corporateAccountId });
+    } else if (!options?.includeAllCorporate) {
       if (options?.accountId) {
         // New D3: filter by accountId (public + this account's plans)
         qb.andWhere('(rp.accountId IS NULL OR rp.accountId = :accountId)', { accountId: options.accountId });
       } else if (options?.corporateAccountId) {
-        // Backward compatible: old corporateAccountId filter
+        // Booking form: public + CA plans
         qb.andWhere('(rp.corporateAccountId IS NULL OR rp.corporateAccountId = :caId)',
           { caId: options.corporateAccountId });
       } else {
@@ -194,7 +201,17 @@ export class RatePlanService {
         qb.andWhere('rp.corporateAccountId IS NULL');
       }
     }
-    // else: includeAllCorporate=true → no filter, return everything (admin view)
+    // else: includeAllCorporate=true (no corporateAccountId) → no filter, return everything (admin view)
+
+    // Allotment rate filter: hide isAllotmentRate=true plans unless their ID is in active allotment list
+    if (!options?.includeAllCorporate) {
+      const ids = options?.allotmentRatePlanIds;
+      if (ids && ids.length > 0) {
+        qb.andWhere('(rp.isAllotmentRate = false OR rp.id IN (:...allotmentRatePlanIds))', { allotmentRatePlanIds: ids });
+      } else {
+        qb.andWhere('rp.isAllotmentRate = false');
+      }
+    }
 
     if (options?.accountType) {
       qb.andWhere('rp.accountType = :accountType', { accountType: options.accountType });
@@ -251,6 +268,7 @@ export class RatePlanService {
     if ('depositPercent' in extra) ratePlan.depositPercent = (extra.depositPercent as number) ?? null;
     if ('validFrom' in extra) ratePlan.validFrom = (extra.validFrom as string) || null;
     if ('validTo' in extra) ratePlan.validTo = (extra.validTo as string) || null;
+    if ('isAllotmentRate' in extra) ratePlan.isAllotmentRate = (extra.isAllotmentRate as boolean) ?? false;
     if ('blackoutPeriods' in extra) {
       const bps = extra.blackoutPeriods as RatePlan['blackoutPeriods'];
       if (bps) {

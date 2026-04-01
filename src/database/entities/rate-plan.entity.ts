@@ -141,6 +141,9 @@ export class RatePlan {
   @Column({ default: true })
   isActive: boolean;
 
+  @Column({ name: 'is_allotment_rate', type: 'boolean', default: false })
+  isAllotmentRate: boolean;
+
   // Self-referencing relationship for parent rate plan
   @ManyToOne(() => RatePlan, { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'parent_rate_plan_id' })

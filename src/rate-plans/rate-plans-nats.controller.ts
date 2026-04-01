@@ -124,6 +124,7 @@ export class RatePlansNatsController {
         checkOutDate: data.checkOutDate,
         accountId: data.accountId,
         accountType: data.accountType,
+        allotmentRatePlanIds: data.allotmentRatePlanIds,
       });
       return {
         success: true,
