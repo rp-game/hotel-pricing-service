@@ -262,6 +262,8 @@ export class RatePlanService {
     if (dto.name !== undefined) ratePlan.name = dto.name;
     if (dto.description !== undefined) ratePlan.description = dto.description;
     if (dto.isActive !== undefined) ratePlan.isActive = dto.isActive;
+    if ('derivationType' in extra && extra.derivationType !== undefined) ratePlan.derivationType = (extra.derivationType as RatePlan['derivationType']) ?? null;
+    if ('derivationValue' in extra && extra.derivationValue !== undefined) ratePlan.derivationValue = (extra.derivationValue as number) ?? null;
     if ('cancellationPolicy' in extra) ratePlan.cancellationPolicy = (extra.cancellationPolicy as RatePlan['cancellationPolicy']) ?? null;
     if ('mealPlan' in extra) ratePlan.mealPlan = (extra.mealPlan as RatePlan['mealPlan']) ?? null;
     if ('paymentType' in extra) ratePlan.paymentType = (extra.paymentType as RatePlan['paymentType']) ?? null;
@@ -586,5 +588,35 @@ export class RatePlanService {
       .getMany();
 
     return mappings.map((m) => m.ratePlan);
+  }
+
+  async getRatePlanHistory(params: {
+    tenantId: string;
+    hotelId: string;
+    ratePlanId?: string;
+    action?: string;
+    startDate?: string;
+    endDate?: string;
+    page?: number;
+    limit?: number;
+  }) {
+    const { tenantId, hotelId, ratePlanId, action, startDate, endDate, page = 1, limit = 50 } = params;
+
+    const qb = this.ratePlanHistoryRepository.createQueryBuilder('h')
+      .where('h.tenantId = :tenantId', { tenantId })
+      .andWhere('h.hotelId = :hotelId', { hotelId })
+      .orderBy('h.createdAt', 'DESC');
+
+    if (ratePlanId) qb.andWhere('h.ratePlanId = :ratePlanId', { ratePlanId });
+    if (action) qb.andWhere('h.action = :action', { action });
+    if (startDate) qb.andWhere('h.createdAt >= :startDate', { startDate });
+    if (endDate) qb.andWhere('h.createdAt < :endDate', { endDate: endDate + 'T23:59:59' });
+
+    const [items, total] = await qb
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+
+    return { items, total, page, limit };
   }
 }

@@ -30,7 +30,9 @@ import {
   FindRatePlansByChannelRequest,
   FindRatePlansByChannelNatsResponse,
   DeleteRatePlanRequest,
-  DeleteRatePlanNatsResponse
+  DeleteRatePlanNatsResponse,
+  GetRatePlanHistoryRequest,
+  GetRatePlanHistoryNatsResponse,
 } from '@hotel/contracts/pricing';
 
 @Controller()
@@ -310,6 +312,22 @@ export class RatePlansNatsController {
           en: `Failed to delete rate plan: ${error.message}`,
           vi: `Không thể xóa kế hoạch giá: ${error.message}`
         },
+      };
+    }
+  }
+
+  @MessagePattern('pricing.rate-plan.history')
+  async getRatePlanHistory(
+    @Payload() data: GetRatePlanHistoryRequest,
+  ): Promise<GetRatePlanHistoryNatsResponse> {
+    try {
+      const result = await this.ratePlanService.getRatePlanHistory(data);
+      return { success: true, data: result };
+    } catch (error) {
+      this.logger.error(`NATS: Error getting rate plan history: ${error.message}`, error.stack);
+      return {
+        success: false,
+        message: { en: `Failed to get rate plan history: ${error.message}`, vi: `Không thể lấy lịch sử rate plan: ${error.message}` },
       };
     }
   }
