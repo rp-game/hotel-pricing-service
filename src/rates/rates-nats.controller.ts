@@ -111,6 +111,7 @@ export class RatesNatsController {
         endTime: payload.endTime,
         ratePlanId: payload.ratePlanId,
         source: payload.source,
+        taxConfiguration: payload.taxConfiguration,
       };
 
       const result = await this.ratesService.calculateRate(serviceDto);

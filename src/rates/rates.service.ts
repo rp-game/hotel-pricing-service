@@ -531,6 +531,7 @@ export class RatesService {
       checkIn: request.checkIn,
       checkOut: request.checkOut,
       guests: request.guests,
+      taxConfiguration: request.taxConfiguration,
     } as CalculateRateDto);
 
     const nights = baseResult.nights || baseResult.units || 1;
@@ -542,23 +543,26 @@ export class RatesService {
 
     // 3. Apply derivation per plan (D7: percentage trước, amount sau)
     const plans = ratePlans.map(rp => {
-      let finalRate = Number(baseResult.calculatedRate);
+      // Start from per-night base rate
+      let perNightRate = Number(baseResult.calculatedRate);
       let derivation = undefined;
       if (rp.type === 'DERIVED' && rp.derivationValue != null) {
         if (rp.derivationType === 'PERCENTAGE') {
-          finalRate = finalRate * (1 + Number(rp.derivationValue) / 100);
+          perNightRate = perNightRate * (1 + Number(rp.derivationValue) / 100);
         }
         if (rp.derivationType === 'AMOUNT') {
-          finalRate = finalRate + Number(rp.derivationValue) * nights;
+          perNightRate = perNightRate + Number(rp.derivationValue);
         }
-        finalRate = Math.round(finalRate);
+        perNightRate = Math.round(perNightRate);
         derivation = { type: rp.derivationType as 'PERCENTAGE' | 'AMOUNT', value: Number(rp.derivationValue) };
       }
+      // finalRate = total for all nights
+      const finalRate = Math.round(perNightRate * nights);
       return {
         ratePlanId: rp.id,
         ratePlanName: rp.name,
         finalRate,
-        perNightRate: nights > 0 ? Math.round(finalRate / nights) : finalRate,
+        perNightRate,
         derivation,
       };
     });
