@@ -1265,7 +1265,10 @@ export class RatesService {
           totalDiscount += -freeNightDiscount;
         }
       } else if (promotion.discountType === 'PERCENTAGE') {
-        totalDiscount += -Math.abs(discountValue);
+        const baseAmount = perNightRates.length > 0
+          ? perNightRates.reduce((sum, r) => sum + r, 0)
+          : 0;
+        totalDiscount += -(baseAmount * discountValue / 100);
       } else {
         // FIXED amount discount
         totalDiscount += -Math.abs(discountValue);
