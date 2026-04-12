@@ -433,7 +433,7 @@ export class RatesService {
 
       // 7. Apply promotion discounts (D4: promotion AFTER derivation)
       const promotionDiscount = await this.calculatePromotionDiscounts(
-        tenantId, hotelId, roomTypeId, checkIn, checkOut, guests, promotionId, perNightRates
+        tenantId, hotelId, roomTypeId, checkIn, checkOut, guests, promotionId, perNightRates, finalRate
       );
 
       breakdown.promotionDiscount = promotionDiscount;
@@ -1200,6 +1200,7 @@ export class RatesService {
     guests: number,
     promotionId?: string,
     perNightRates: number[] = [],
+    baseRate: number = 0,
   ): Promise<number> {
     const checkInDate = new Date(checkIn);
     const checkOutDate = new Date(checkOut);
@@ -1267,9 +1268,10 @@ export class RatesService {
       } else if (promotion.discountType === 'PERCENTAGE') {
         // Return per-night discount so it can be added to per-night finalRate
         // (finalRate is then multiplied by nights to get grossAmount)
+        // Fallback to baseRate when perNightRates is empty (no advanced pricing configured)
         const perNightAvg = perNightRates.length > 0
           ? perNightRates.reduce((sum, r) => sum + r, 0) / perNightRates.length
-          : 0;
+          : baseRate;
         totalDiscount += -(perNightAvg * discountValue / 100);
       } else {
         // FIXED amount discount
