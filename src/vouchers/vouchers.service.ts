@@ -62,7 +62,7 @@ export class VouchersService {
     const existing = await this.voucherRepository.findOne({
       where: { tenantId: req.tenantId, code },
     });
-    if (existing) {
+    if (existing && existing.status !== 'CANCELLED') {
       throw new BadRequestException(`Voucher code '${code}' already exists`);
     }
 
