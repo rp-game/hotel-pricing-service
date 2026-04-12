@@ -1265,10 +1265,12 @@ export class RatesService {
           totalDiscount += -freeNightDiscount;
         }
       } else if (promotion.discountType === 'PERCENTAGE') {
-        const baseAmount = perNightRates.length > 0
-          ? perNightRates.reduce((sum, r) => sum + r, 0)
+        // Return per-night discount so it can be added to per-night finalRate
+        // (finalRate is then multiplied by nights to get grossAmount)
+        const perNightAvg = perNightRates.length > 0
+          ? perNightRates.reduce((sum, r) => sum + r, 0) / perNightRates.length
           : 0;
-        totalDiscount += -(baseAmount * discountValue / 100);
+        totalDiscount += -(perNightAvg * discountValue / 100);
       } else {
         // FIXED amount discount
         totalDiscount += -Math.abs(discountValue);
