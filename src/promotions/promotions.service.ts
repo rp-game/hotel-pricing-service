@@ -16,6 +16,7 @@ import {
   UnusePromotionNatsRequest,
   GetPromotionUsageNatsRequest,
 } from '@hotel/contracts/pricing';
+import { AuditCategory, AuditSeverity, SYSTEM_USER_ID, SYSTEM_USER_NAME } from '@hotel/contracts/audit';
 import { Promotion } from '../database/entities/promotion.entity';
 import { PromotionUsage } from '../database/entities/promotion-usage.entity';
 import { PromotionScope } from '../common/enums/promotion-scope.enum';
@@ -31,7 +32,52 @@ export class PromotionsService {
     private readonly promotionUsageRepository: Repository<PromotionUsage>,
     @Inject('INVENTORY_SERVICE')
     private readonly inventoryClient: ClientProxy,
+    @Inject('NATS_SERVICE')
+    private readonly natsClient: ClientProxy,
   ) {}
+
+  private emitAuditLog(params: {
+    tenantId: string;
+    hotelId?: string;
+    action: 'CREATED' | 'UPDATED' | 'DELETED';
+    promotionId: string;
+    promotionName: string;
+    performedBy?: string;
+    performedByName?: string;
+    previousData?: any;
+    newData?: any;
+  }): void {
+    try {
+      const actionVerbs: Record<string, { vi: string; en: string }> = {
+        CREATED: { vi: 'tạo', en: 'created' },
+        UPDATED: { vi: 'cập nhật', en: 'updated' },
+        DELETED: { vi: 'xóa', en: 'deleted' },
+      };
+      const verb = actionVerbs[params.action];
+      const userId = params.performedBy || SYSTEM_USER_ID;
+      const userName = params.performedByName || SYSTEM_USER_NAME;
+
+      this.natsClient.emit('audit.activity', {
+        tenantId: params.tenantId,
+        hotelId: params.hotelId,
+        userId,
+        userName,
+        service: 'pricing',
+        category: AuditCategory.CONFIGURATION,
+        action: `PROMOTION_${params.action}`,
+        severity: params.action === 'DELETED' ? AuditSeverity.CRITICAL : AuditSeverity.WARNING,
+        resource: 'promotion',
+        resourceId: params.promotionId,
+        resourceName: params.promotionName,
+        descriptionVi: `${userName} đã ${verb.vi} khuyến mãi '${params.promotionName}'`,
+        descriptionEn: `${userName} ${verb.en} promotion '${params.promotionName}'`,
+        metadata: { previousData: params.previousData, newData: params.newData },
+        timestamp: new Date().toISOString(),
+      });
+    } catch (error) {
+      this.logger.error('Failed to emit promotion audit log:', error);
+    }
+  }
 
   private toPromotionDto(p: Promotion, isChainPromotion = false): PromotionDto {
     const now = new Date();
@@ -280,7 +326,20 @@ export class PromotionsService {
     });
 
     const saved = await this.promotionRepository.save(promotion);
-    return this.toPromotionDto(saved);
+    const dto = this.toPromotionDto(saved);
+
+    this.emitAuditLog({
+      tenantId: req.tenantId,
+      hotelId: hotelId ?? undefined,
+      action: 'CREATED',
+      promotionId: saved.id,
+      promotionName: saved.name,
+      performedBy: req.performedBy,
+      performedByName: req.performedByName,
+      newData: dto,
+    });
+
+    return dto;
   }
 
   /**
@@ -650,15 +709,30 @@ export class PromotionsService {
     if (req.conditions !== undefined) updateData.conditions = req.conditions as any;
     if (req.isActive !== undefined) updateData.isActive = req.isActive;
 
+    const previousData = this.toPromotionDto(promotion);
     Object.assign(promotion, updateData);
     const saved = await this.promotionRepository.save(promotion);
-    return this.toPromotionDto(saved);
+    const dto = this.toPromotionDto(saved);
+
+    this.emitAuditLog({
+      tenantId,
+      hotelId: hotelId ?? undefined,
+      action: 'UPDATED',
+      promotionId: saved.id,
+      promotionName: saved.name,
+      performedBy: req.performedBy,
+      performedByName: req.performedByName,
+      previousData,
+      newData: dto,
+    });
+
+    return dto;
   }
 
   /**
    * Deactivate a promotion — enforces ownership.
    */
-  async deactivatePromotion(id: string, tenantId: string, hotelId?: string | null) {
+  async deactivatePromotion(id: string, tenantId: string, hotelId?: string | null, performedBy?: string, performedByName?: string) {
     this.logger.log(`Deactivating promotion: ${id} tenant=${tenantId}`);
 
     const promotion = await this.promotionRepository.findOne({ where: { id } });
@@ -677,6 +751,16 @@ export class PromotionsService {
 
     promotion.isActive = false;
     await this.promotionRepository.save(promotion);
+
+    this.emitAuditLog({
+      tenantId,
+      hotelId: hotelId ?? undefined,
+      action: 'DELETED',
+      promotionId: promotion.id,
+      promotionName: promotion.name,
+      performedBy,
+      performedByName,
+    });
 
     return { id: promotion.id, code: promotion.code, isActive: false, deactivatedAt: new Date().toISOString() };
   }

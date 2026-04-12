@@ -94,7 +94,7 @@ export class PromotionsNatsController {
   async handleDeletePromotion(@Payload() data: DeletePromotionRequest): Promise<DeletePromotionNatsResponse> {
     this.logger.log(`NATS handleDeletePromotion: ${data.id} tenant=${data.tenantId}`);
     try {
-      await this.promotionsService.deactivatePromotion(data.id, data.tenantId, data.hotelId ?? null);
+      await this.promotionsService.deactivatePromotion(data.id, data.tenantId, data.hotelId ?? null, data.performedBy, data.performedByName);
       return NatsResponseHelper.success({ success: true, id: data.id });
     } catch (error) {
       this.logger.error(`NATS handleDeletePromotion error: ${error.message}`);
