@@ -81,6 +81,7 @@ export class PricingAuditService {
     if (params.hotelId) where.hotelId = params.hotelId;
     if (params.resourceType) where.resourceType = params.resourceType;
     if (params.resourceId) where.resourceId = params.resourceId;
+    if (params.action) where.action = params.action;
     if (params.from && params.to) {
       where.createdAt = Between(new Date(params.from), new Date(params.to));
     } else if (params.from) {
