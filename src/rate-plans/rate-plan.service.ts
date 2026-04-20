@@ -5,13 +5,14 @@ import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom } from 'rxjs';
 import { RatePlan } from '../database/entities/rate-plan.entity';
 import { ChannelRateMapping } from '../database/entities/channel-rate-mapping.entity';
-import { RatePlanHistory } from '../database/entities/rate-plan-history.entity';
+import { PricingAuditLog } from '../database/entities/pricing-audit-log.entity';
 import {
   CreateRatePlanRequest as CreateRatePlanDto,
   UpdateRatePlanDto,
   CreateChannelMappingDto,
 } from '@hotel/contracts/pricing';
-import { AuditCategory, AuditSeverity, SYSTEM_USER_ID, SYSTEM_USER_NAME } from '@hotel/contracts/audit';
+import { SYSTEM_USER_ID, SYSTEM_USER_NAME } from '@hotel/contracts/audit';
+import { PricingAuditService } from '../common/pricing-audit.service';
 
 @Injectable()
 export class RatePlanService {
@@ -22,10 +23,11 @@ export class RatePlanService {
     private readonly ratePlanRepository: Repository<RatePlan>,
     @InjectRepository(ChannelRateMapping)
     private readonly channelMappingRepository: Repository<ChannelRateMapping>,
-    @InjectRepository(RatePlanHistory)
-    private readonly ratePlanHistoryRepository: Repository<RatePlanHistory>,
+    @InjectRepository(PricingAuditLog)
+    private readonly auditLogRepository: Repository<PricingAuditLog>,
     @Inject('NATS_SERVICE')
     private readonly natsClient: ClientProxy,
+    private readonly auditService: PricingAuditService,
   ) {}
 
   /**
@@ -129,11 +131,12 @@ export class RatePlanService {
     const saved = await this.ratePlanRepository.save(ratePlan);
     this.logger.log(`Rate plan created: ${saved.id}${dto.corporateAccountId ? ` (corporate: ${corporateAccountName})` : ''}`);
 
-    await this.recordRatePlanHistory({
+    await this.auditService.record({
       tenantId: dto.tenantId,
       hotelId: dto.hotelId,
-      ratePlanId: saved.id,
-      ratePlanName: saved.name,
+      resourceType: 'rate_plan',
+      resourceId: saved.id,
+      resourceName: saved.name,
       action: 'CREATED',
       newData: { ...saved },
       performedBy: performedBy || SYSTEM_USER_ID,
@@ -292,11 +295,12 @@ export class RatePlanService {
       action = dto.isActive ? 'ACTIVATED' : 'DEACTIVATED';
     }
 
-    await this.recordRatePlanHistory({
+    await this.auditService.record({
       tenantId: updated.tenantId,
       hotelId: updated.hotelId,
-      ratePlanId: updated.id,
-      ratePlanName: updated.name,
+      resourceType: 'rate_plan',
+      resourceId: updated.id,
+      resourceName: updated.name,
       action,
       previousData,
       newData: { ...updated },
@@ -329,11 +333,12 @@ export class RatePlanService {
     await this.ratePlanRepository.update(id, { isActive: false });
     this.logger.log(`Rate plan soft deleted: ${id}`);
 
-    await this.recordRatePlanHistory({
+    await this.auditService.record({
       tenantId: ratePlan.tenantId,
       hotelId: ratePlan.hotelId,
-      ratePlanId: ratePlan.id,
-      ratePlanName: ratePlan.name,
+      resourceType: 'rate_plan',
+      resourceId: ratePlan.id,
+      resourceName: ratePlan.name,
       action: 'DELETED',
       previousData: { ...ratePlan },
       performedBy: performedBy || SYSTEM_USER_ID,
@@ -431,52 +436,6 @@ export class RatePlanService {
   // Audit / History
   // ============================================================
 
-  private async recordRatePlanHistory(params: {
-    tenantId: string;
-    hotelId: string;
-    ratePlanId: string;
-    ratePlanName: string;
-    action: string;
-    previousData?: any;
-    newData?: any;
-    performedBy: string;
-    performedByName: string;
-  }): Promise<void> {
-    try {
-      await this.ratePlanHistoryRepository.save(
-        this.ratePlanHistoryRepository.create(params),
-      );
-
-      const actionVerbs: Record<string, { vi: string; en: string }> = {
-        CREATED: { vi: 'tạo', en: 'created' },
-        UPDATED: { vi: 'cập nhật', en: 'updated' },
-        DELETED: { vi: 'xóa', en: 'deleted' },
-        ACTIVATED: { vi: 'kích hoạt', en: 'activated' },
-        DEACTIVATED: { vi: 'vô hiệu hóa', en: 'deactivated' },
-      };
-      const verb = actionVerbs[params.action] || { vi: params.action, en: params.action };
-
-      this.natsClient.emit('audit.activity', {
-        tenantId: params.tenantId,
-        hotelId: params.hotelId,
-        userId: params.performedBy,
-        userName: params.performedByName,
-        service: 'pricing',
-        category: AuditCategory.CONFIGURATION,
-        action: `RATE_PLAN_${params.action}`,
-        severity: params.action === 'DELETED' ? AuditSeverity.CRITICAL : AuditSeverity.WARNING,
-        resource: 'rate_plan',
-        resourceId: params.ratePlanId,
-        resourceName: params.ratePlanName,
-        descriptionVi: `${params.performedByName} đã ${verb.vi} rate plan '${params.ratePlanName}'`,
-        descriptionEn: `${params.performedByName} ${verb.en} rate plan '${params.ratePlanName}'`,
-        metadata: { previousData: params.previousData, newData: params.newData },
-        timestamp: new Date().toISOString(),
-      });
-    } catch (error) {
-      this.logger.error('Failed to record rate plan history:', error);
-    }
-  }
 
   // ============================================================
   // Channel Mapping Methods
@@ -602,12 +561,13 @@ export class RatePlanService {
   }) {
     const { tenantId, hotelId, ratePlanId, action, startDate, endDate, page = 1, limit = 50 } = params;
 
-    const qb = this.ratePlanHistoryRepository.createQueryBuilder('h')
+    const qb = this.auditLogRepository.createQueryBuilder('h')
       .where('h.tenantId = :tenantId', { tenantId })
       .andWhere('h.hotelId = :hotelId', { hotelId })
+      .andWhere('h.resourceType = :resourceType', { resourceType: 'rate_plan' })
       .orderBy('h.createdAt', 'DESC');
 
-    if (ratePlanId) qb.andWhere('h.ratePlanId = :ratePlanId', { ratePlanId });
+    if (ratePlanId) qb.andWhere('h.resourceId = :ratePlanId', { ratePlanId });
     if (action) qb.andWhere('h.action = :action', { action });
     if (startDate) qb.andWhere('h.createdAt >= :startDate', { startDate });
     if (endDate) qb.andWhere('h.createdAt < :endDate', { endDate: endDate + 'T23:59:59' });
@@ -617,6 +577,21 @@ export class RatePlanService {
       .take(limit)
       .getManyAndCount();
 
-    return { items, total, page, limit };
+    // Map to legacy shape so frontend stays unchanged
+    const mappedItems = items.map((h) => ({
+      id: h.id,
+      tenantId: h.tenantId,
+      hotelId: h.hotelId,
+      ratePlanId: h.resourceId,
+      ratePlanName: h.resourceName,
+      action: h.action,
+      previousData: h.previousData,
+      newData: h.newData,
+      performedBy: h.performedBy,
+      performedByName: h.performedByName,
+      createdAt: h.createdAt,
+    }));
+
+    return { items: mappedItems, total, page, limit };
   }
 }

@@ -73,7 +73,7 @@ export class LosDiscountsNatsController {
       this.logger.log(`NATS: Updating LOS discount ${data.id}`);
 
       const { id, tenantId, ...updateDto } = data;
-      const discount = await this.service.update(id, tenantId, updateDto);
+      const discount = await this.service.update(id, tenantId, updateDto, data.performedBy, data.performedByName);
 
       return NatsResponseHelper.success({
         data: convertDatesToISO(discount),
@@ -90,7 +90,7 @@ export class LosDiscountsNatsController {
     try {
       this.logger.log(`NATS: Deleting LOS discount ${data.id}`);
 
-      await this.service.delete(data.id, data.tenantId);
+      await this.service.delete(data.id, data.tenantId, data.performedBy, data.performedByName);
 
       return NatsResponseHelper.success({
         message: 'LOS discount deleted successfully',

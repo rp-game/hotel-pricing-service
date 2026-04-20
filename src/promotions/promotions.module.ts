@@ -12,17 +12,6 @@ import { PromotionUsage } from '../database/entities/promotion-usage.entity';
     TypeOrmModule.forFeature([Promotion, PromotionUsage]),
     ClientsModule.registerAsync([
       {
-        name: 'NATS_SERVICE',
-        imports: [ConfigModule],
-        useFactory: (configService: ConfigService) => ({
-          transport: Transport.NATS,
-          options: {
-            servers: [configService.get<string>('NATS_URL', 'nats://nats:4222')],
-          },
-        }),
-        inject: [ConfigService],
-      },
-      {
         name: 'INVENTORY_SERVICE',
         imports: [ConfigModule],
         useFactory: (configService: ConfigService) => ({

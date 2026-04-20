@@ -1,7 +1,6 @@
 import { Controller, Logger } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { ChannelPricingService } from './channel-pricing.service';
-import { UpdateChannelPricingConfigDto } from './dto/update-channel-pricing-config.dto';
 import {
   GetChannelRateMappingRequest,
   GetChannelRateMappingNatsResponse,
@@ -56,8 +55,7 @@ export class ChannelPricingNatsController {
     try {
       this.logger.log(`NATS: Updating pricing config for channel mapping ${data.id}`);
 
-      const { id, tenantId, ...dto } = data;
-      const mapping = await this.service.updatePricingConfig(id, tenantId, dto as UpdateChannelPricingConfigDto);
+      const mapping = await this.service.updatePricingConfig(data.id, data.tenantId, data, data.performedBy, data.performedByName);
 
       return NatsResponseHelper.success({
         data: mapChannelRateMappingToContract(mapping),
@@ -74,7 +72,7 @@ export class ChannelPricingNatsController {
     try {
       this.logger.log(`NATS: Clearing pricing config for channel mapping ${data.id}`);
 
-      const mapping = await this.service.clearPricingConfig(data.id, data.tenantId);
+      const mapping = await this.service.clearPricingConfig(data.id, data.tenantId, data.performedBy, data.performedByName);
 
       return NatsResponseHelper.success({
         data: mapChannelRateMappingToContract(mapping),

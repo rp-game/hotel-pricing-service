@@ -10,6 +10,7 @@ import {
   UpdatePeakPeriodDto,
 } from '@hotel/contracts/pricing';
 import { HourlyRateCalculationResponseDto } from './dto/hourly-rate-calculation-response.dto';
+import { PricingAuditService } from '../common/pricing-audit.service';
 
 interface HourlyRateCalculationParams {
   tenantId: string;
@@ -32,12 +33,19 @@ export class HourlyPricingService {
     private readonly hourlyPricingRuleRepository: Repository<HourlyPricingRule>,
     @InjectRepository(HourlyPeakPeriod)
     private readonly hourlyPeakPeriodRepository: Repository<HourlyPeakPeriod>,
+    private readonly auditService: PricingAuditService,
   ) {}
 
   /**
    * Create a new hourly pricing rule for a room type
    */
-  async create(tenantId: string, hotelId: string, dto: CreateHourlyPricingRuleDto): Promise<HourlyPricingRule> {
+  async create(
+    tenantId: string,
+    hotelId: string,
+    dto: CreateHourlyPricingRuleDto,
+    performedBy?: string,
+    performedByName?: string,
+  ): Promise<HourlyPricingRule> {
     const rule = this.hourlyPricingRuleRepository.create({
       tenantId,
       hotelId,
@@ -56,17 +64,34 @@ export class HourlyPricingService {
       isActive: true,
     });
 
-    return this.hourlyPricingRuleRepository.save(rule);
+    const saved = await this.hourlyPricingRuleRepository.save(rule);
+
+    await this.auditService.record({
+      tenantId, hotelId,
+      resourceType: 'hourly_pricing',
+      resourceId: saved.id, resourceName: dto.roomTypeId,
+      action: 'CREATED', newData: { ...saved },
+      performedBy, performedByName,
+    });
+
+    return saved;
   }
 
   /**
    * Update an existing hourly pricing rule
    */
-  async update(id: string, dto: UpdateHourlyPricingRuleDto): Promise<HourlyPricingRule> {
+  async update(
+    id: string,
+    dto: UpdateHourlyPricingRuleDto,
+    performedBy?: string,
+    performedByName?: string,
+  ): Promise<HourlyPricingRule> {
     const rule = await this.hourlyPricingRuleRepository.findOne({ where: { id } });
     if (!rule) {
       throw new NotFoundException(`Hourly pricing rule with ID ${id} not found`);
     }
+
+    const previous = { ...rule };
 
     if (dto.hourlyBlocks !== undefined) rule.hourlyBlocks = dto.hourlyBlocks;
     if (dto.minHours !== undefined) rule.minHours = dto.minHours;
@@ -82,7 +107,17 @@ export class HourlyPricingService {
     if (dto.isActive !== undefined) rule.isActive = dto.isActive;
     if (dto.description !== undefined) rule.description = dto.description;
 
-    return this.hourlyPricingRuleRepository.save(rule);
+    const saved = await this.hourlyPricingRuleRepository.save(rule);
+
+    await this.auditService.record({
+      tenantId: rule.tenantId, hotelId: rule.hotelId,
+      resourceType: 'hourly_pricing',
+      resourceId: id, resourceName: rule.roomTypeId,
+      action: 'UPDATED', previousData: previous, newData: { ...saved },
+      performedBy, performedByName,
+    });
+
+    return saved;
   }
 
   /**
@@ -113,11 +148,21 @@ export class HourlyPricingService {
   /**
    * Delete an hourly pricing rule
    */
-  async delete(id: string): Promise<void> {
-    const result = await this.hourlyPricingRuleRepository.delete(id);
-    if (result.affected === 0) {
+  async delete(id: string, performedBy?: string, performedByName?: string): Promise<void> {
+    const rule = await this.hourlyPricingRuleRepository.findOne({ where: { id } });
+    if (!rule) {
       throw new NotFoundException(`Hourly pricing rule with ID ${id} not found`);
     }
+
+    await this.hourlyPricingRuleRepository.delete(id);
+
+    await this.auditService.record({
+      tenantId: rule.tenantId, hotelId: rule.hotelId,
+      resourceType: 'hourly_pricing',
+      resourceId: id, resourceName: rule.roomTypeId,
+      action: 'DELETED', previousData: { ...rule },
+      performedBy, performedByName,
+    });
   }
 
   /**
@@ -128,8 +173,9 @@ export class HourlyPricingService {
     tenantId: string,
     hotelId: string,
     dto: CreatePeakPeriodDto,
+    performedBy?: string,
+    performedByName?: string,
   ): Promise<HourlyPeakPeriod> {
-    // Verify rule exists
     const rule = await this.hourlyPricingRuleRepository.findOne({ where: { id: ruleId } });
     if (!rule) {
       throw new NotFoundException(`Hourly pricing rule with ID ${ruleId} not found`);
@@ -150,17 +196,34 @@ export class HourlyPricingService {
       isActive: true,
     });
 
-    return this.hourlyPeakPeriodRepository.save(period);
+    const saved = await this.hourlyPeakPeriodRepository.save(period);
+
+    await this.auditService.record({
+      tenantId, hotelId,
+      resourceType: 'hourly_pricing',
+      resourceId: ruleId, resourceName: `${rule.roomTypeId} - peak: ${dto.periodName}`,
+      action: 'CREATED', newData: { ...saved },
+      performedBy, performedByName,
+    });
+
+    return saved;
   }
 
   /**
    * Update an existing peak period
    */
-  async updatePeakPeriod(periodId: string, dto: UpdatePeakPeriodDto): Promise<HourlyPeakPeriod> {
+  async updatePeakPeriod(
+    periodId: string,
+    dto: UpdatePeakPeriodDto,
+    performedBy?: string,
+    performedByName?: string,
+  ): Promise<HourlyPeakPeriod> {
     const period = await this.hourlyPeakPeriodRepository.findOne({ where: { id: periodId } });
     if (!period) {
       throw new NotFoundException(`Peak period with ID ${periodId} not found`);
     }
+
+    const previous = { ...period };
 
     if (dto.periodName !== undefined) period.periodName = dto.periodName;
     if (dto.startTime !== undefined) period.startTime = dto.startTime;
@@ -172,17 +235,37 @@ export class HourlyPricingService {
     if (dto.isActive !== undefined) period.isActive = dto.isActive;
     if (dto.priority !== undefined) period.priority = dto.priority;
 
-    return this.hourlyPeakPeriodRepository.save(period);
+    const saved = await this.hourlyPeakPeriodRepository.save(period);
+
+    await this.auditService.record({
+      tenantId: period.tenantId, hotelId: period.hotelId,
+      resourceType: 'hourly_pricing',
+      resourceId: period.hourlyPricingRuleId, resourceName: `peak: ${period.periodName}`,
+      action: 'UPDATED', previousData: previous, newData: { ...saved },
+      performedBy, performedByName,
+    });
+
+    return saved;
   }
 
   /**
    * Delete a peak period
    */
-  async deletePeakPeriod(periodId: string): Promise<void> {
-    const result = await this.hourlyPeakPeriodRepository.delete(periodId);
-    if (result.affected === 0) {
+  async deletePeakPeriod(periodId: string, performedBy?: string, performedByName?: string): Promise<void> {
+    const period = await this.hourlyPeakPeriodRepository.findOne({ where: { id: periodId } });
+    if (!period) {
       throw new NotFoundException(`Peak period with ID ${periodId} not found`);
     }
+
+    await this.hourlyPeakPeriodRepository.delete(periodId);
+
+    await this.auditService.record({
+      tenantId: period.tenantId, hotelId: period.hotelId,
+      resourceType: 'hourly_pricing',
+      resourceId: period.hourlyPricingRuleId, resourceName: `peak: ${period.periodName}`,
+      action: 'DELETED', previousData: { ...period },
+      performedBy, performedByName,
+    });
   }
 
   /**

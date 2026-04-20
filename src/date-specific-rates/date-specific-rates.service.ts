@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException, ConflictException } from '@nestj
 import { DateSpecificRatesRepository } from './date-specific-rates.repository';
 import { CreateSpecificDateRateRequest, BulkCreateSpecificDateRatesRequest } from '@hotel/contracts/pricing';
 import { DateSpecificRate } from '../database/entities/date-specific-rate.entity';
+import { PricingAuditService } from '../common/pricing-audit.service';
 
 @Injectable()
 export class DateSpecificRatesService {
@@ -9,6 +10,7 @@ export class DateSpecificRatesService {
 
   constructor(
     private readonly repository: DateSpecificRatesRepository,
+    private readonly auditService: PricingAuditService,
   ) {}
 
   async findAll(tenantId: string, hotelId: string, roomTypeId?: string): Promise<DateSpecificRate[]> {
@@ -41,7 +43,6 @@ export class DateSpecificRatesService {
 
     const rates = await this.repository.findByDateRange(tenantId, hotelId, roomTypeId, start, end);
 
-    // Convert array to date-keyed object for easy lookup
     const calendar: Record<string, DateSpecificRate> = {};
     rates.forEach(rate => {
       const dateKey = rate.date.toISOString().split('T')[0];
@@ -56,7 +57,6 @@ export class DateSpecificRatesService {
 
     const date = new Date(dto.date);
 
-    // Check if rate already exists for this date
     const existing = await this.repository.checkExisting(
       dto.tenantId,
       dto.hotelId,
@@ -68,12 +68,22 @@ export class DateSpecificRatesService {
       throw new ConflictException(`Rate already exists for date ${dto.date}. Use update instead.`);
     }
 
-    return this.repository.create({
+    const saved = await this.repository.create({
       ...dto,
       date,
       currency: dto.currency || 'USD',
       isActive: dto.isActive ?? true,
     });
+
+    await this.auditService.record({
+      tenantId: dto.tenantId, hotelId: dto.hotelId,
+      resourceType: 'date_specific_rate',
+      resourceId: saved.id, resourceName: dto.date,
+      action: 'CREATED', newData: { ...saved },
+      performedBy: dto.performedBy, performedByName: dto.performedByName,
+    });
+
+    return saved;
   }
 
   async bulkCreate(dto: BulkCreateSpecificDateRatesRequest): Promise<{ created: number; dates: string[] }> {
@@ -85,7 +95,6 @@ export class DateSpecificRatesService {
     for (const rateEntry of dto.rates) {
       const date = new Date(rateEntry.date);
 
-      // Check if already exists
       const existing = await this.repository.checkExisting(
         dto.tenantId,
         dto.hotelId,
@@ -107,6 +116,17 @@ export class DateSpecificRatesService {
 
         createdRates.push(created);
         createdDates.push(rateEntry.date);
+        await this.auditService.record({
+          tenantId: dto.tenantId,
+          hotelId: dto.hotelId,
+          resourceType: 'date_specific_rate',
+          resourceId: created.id,
+          resourceName: rateEntry.date,
+          action: 'CREATED',
+          newData: { ...created },
+          performedBy: dto.performedBy,
+          performedByName: dto.performedByName,
+        });
       } else {
         this.logger.warn(`Skipping duplicate date: ${rateEntry.date}`);
       }
@@ -118,25 +138,49 @@ export class DateSpecificRatesService {
     };
   }
 
-  async update(id: string, tenantId: string, updateDto: { rate?: number; notes?: string; isActive?: boolean }): Promise<DateSpecificRate> {
+  async update(
+    id: string,
+    tenantId: string,
+    updateDto: { rate?: number; notes?: string; isActive?: boolean },
+    performedBy?: string,
+    performedByName?: string,
+  ): Promise<DateSpecificRate> {
     this.logger.log(`Updating date-specific rate ${id}`);
 
-    await this.findById(id, tenantId); // Verify it exists
+    const existing = await this.findById(id, tenantId);
+    const previous = { ...existing };
 
     const updated = await this.repository.update(id, tenantId, updateDto);
     if (!updated) {
       throw new NotFoundException(`Date-specific rate with ID ${id} not found`);
     }
 
+    await this.auditService.record({
+      tenantId, hotelId: existing.hotelId,
+      resourceType: 'date_specific_rate',
+      resourceId: id, resourceName: existing.date?.toISOString().split('T')[0],
+      action: 'UPDATED', previousData: previous, newData: { ...updated },
+      performedBy, performedByName,
+    });
+
     return updated;
   }
 
-  async delete(id: string, tenantId: string): Promise<void> {
+  async delete(id: string, tenantId: string, performedBy?: string, performedByName?: string): Promise<void> {
     this.logger.log(`Deleting date-specific rate ${id}`);
 
+    const existing = await this.findById(id, tenantId);
     const deleted = await this.repository.delete(id, tenantId);
     if (!deleted) {
       throw new NotFoundException(`Date-specific rate with ID ${id} not found`);
     }
+
+    await this.auditService.record({
+      tenantId, hotelId: existing.hotelId,
+      resourceType: 'date_specific_rate',
+      resourceId: id, resourceName: existing.date?.toISOString().split('T')[0],
+      action: 'DELETED', previousData: { ...existing },
+      performedBy, performedByName,
+    });
   }
 }

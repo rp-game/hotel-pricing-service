@@ -47,6 +47,8 @@ export class HourlyPricingNatsController {
         data.tenantId,
         data.hotelId,
         data.dto,
+        data.performedBy,
+        data.performedByName,
       );
       return NatsResponseHelper.success({ data: convertDatesToISO(rule) });
     } catch (error) {
@@ -63,7 +65,7 @@ export class HourlyPricingNatsController {
     @Payload() data: UpdateHourlyPricingRuleRequest,
   ): Promise<UpdateHourlyPricingRuleNatsResponse> {
     try {
-      const rule = await this.hourlyPricingService.update(data.id, data.dto);
+      const rule = await this.hourlyPricingService.update(data.id, data.dto, data.performedBy, data.performedByName);
       return NatsResponseHelper.success({ data: convertDatesToISO(rule) });
     } catch (error) {
       this.logger.error(`Error updating hourly pricing rule: ${error.message}`);
@@ -115,7 +117,7 @@ export class HourlyPricingNatsController {
     @Payload() data: DeleteHourlyPricingRuleRequest,
   ): Promise<DeleteHourlyPricingRuleNatsResponse> {
     try {
-      await this.hourlyPricingService.delete(data.id);
+      await this.hourlyPricingService.delete(data.id, data.performedBy, data.performedByName);
       return NatsResponseHelper.success({ message: 'Rule deleted successfully' });
     } catch (error) {
       this.logger.error(`Error deleting hourly pricing rule: ${error.message}`);
@@ -136,6 +138,8 @@ export class HourlyPricingNatsController {
         data.tenantId,
         data.hotelId,
         data.dto,
+        data.performedBy,
+        data.performedByName,
       );
       return NatsResponseHelper.success({ data: convertDatesToISO(period) });
     } catch (error) {
@@ -155,6 +159,8 @@ export class HourlyPricingNatsController {
       const period = await this.hourlyPricingService.updatePeakPeriod(
         data.periodId,
         data.dto,
+        data.performedBy,
+        data.performedByName,
       );
       return NatsResponseHelper.success({ data: convertDatesToISO(period) });
     } catch (error) {
@@ -171,7 +177,7 @@ export class HourlyPricingNatsController {
     @Payload() data: DeletePeakPeriodRequest,
   ): Promise<DeletePeakPeriodNatsResponse> {
     try {
-      await this.hourlyPricingService.deletePeakPeriod(data.periodId);
+      await this.hourlyPricingService.deletePeakPeriod(data.periodId, data.performedBy, data.performedByName);
       return NatsResponseHelper.success({ message: 'Peak period deleted successfully' });
     } catch (error) {
       this.logger.error(`Error deleting peak period: ${error.message}`);

@@ -80,7 +80,7 @@ export class SeasonalAdjustmentsNatsController {
     try {
       this.logger.log(`NATS: Updating seasonal adjustment ${data.id}`);
 
-      const adjustment = await this.service.update(data.id, data.tenantId, data.dto);
+      const adjustment = await this.service.update(data.id, data.tenantId, data.dto, data.performedBy, data.performedByName);
 
       return NatsResponseHelper.success({
         data: mapSeasonalAdjustmentToContract(adjustment),
@@ -97,7 +97,7 @@ export class SeasonalAdjustmentsNatsController {
     try {
       this.logger.log(`NATS: Deleting seasonal adjustment ${data.id}`);
 
-      await this.service.delete(data.id, data.tenantId);
+      await this.service.delete(data.id, data.tenantId, data.performedBy, data.performedByName);
 
       return NatsResponseHelper.success({
         message: 'Seasonal adjustment deleted successfully',

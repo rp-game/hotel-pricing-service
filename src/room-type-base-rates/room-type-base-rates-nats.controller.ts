@@ -61,15 +61,7 @@ export class RoomTypeBaseRatesNatsController {
     try {
       this.logger.log(`NATS: Upserting base rate for room type ${data.roomTypeId}`);
 
-      const rate = await this.service.upsert(data.tenantId, data.hotelId, data.roomTypeId, {
-        baseRate: data.baseRate,
-        weekdayRate: data.weekdayRate,
-        weekendRate: data.weekendRate,
-        useWeekdayWeekend: data.useWeekdayWeekend,
-        hourlyRate: data.hourlyRate,
-        currency: data.currency,
-        isActive: data.isActive,
-      });
+      const rate = await this.service.upsert(data);
 
       return NatsResponseHelper.success({
         data: mapRoomTypeBaseRateToContract(rate),
@@ -86,7 +78,7 @@ export class RoomTypeBaseRatesNatsController {
     try {
       this.logger.log(`NATS: Removing base rate for room type ${data.roomTypeId}`);
 
-      await this.service.remove(data.tenantId, data.hotelId, data.roomTypeId);
+      await this.service.remove(data.tenantId, data.hotelId, data.roomTypeId, data.performedBy, data.performedByName);
 
       return NatsResponseHelper.success({
         message: 'Base rate removed successfully',
@@ -104,7 +96,7 @@ export class RoomTypeBaseRatesNatsController {
     try {
       this.logger.log(`NATS: Bulk upserting ${data.rates.length} base rates`);
 
-      const rates = await this.service.bulkUpsert(data.tenantId, data.hotelId, data.rates);
+      const rates = await this.service.bulkUpsert(data.tenantId, data.hotelId, data.rates, data.performedBy, data.performedByName);
 
       return NatsResponseHelper.success({
         data: mapRoomTypeBaseRatesToContract(rates),

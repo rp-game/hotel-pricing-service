@@ -73,7 +73,7 @@ export class MealPlanRatesNatsController {
       this.logger.log(`NATS: Updating meal plan rate ${data.id}`);
 
       const { id, tenantId, ...updateDto } = data;
-      const rate = await this.service.update(id, tenantId, updateDto);
+      const rate = await this.service.update(id, tenantId, updateDto, data.performedBy, data.performedByName);
 
       return NatsResponseHelper.success({
         data: convertDatesToISO(rate),
@@ -90,7 +90,7 @@ export class MealPlanRatesNatsController {
     try {
       this.logger.log(`NATS: Deleting meal plan rate ${data.id}`);
 
-      await this.service.delete(data.id, data.tenantId);
+      await this.service.delete(data.id, data.tenantId, data.performedBy, data.performedByName);
 
       return NatsResponseHelper.success({
         message: 'Meal plan rate deleted successfully',

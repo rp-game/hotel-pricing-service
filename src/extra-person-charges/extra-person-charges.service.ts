@@ -1,14 +1,17 @@
 import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { ExtraPersonChargesRepository } from './extra-person-charges.repository';
-import { CreateExtraPersonChargeDto } from './dto/create-extra-person-charge.dto';
-import { UpdateExtraPersonChargeDto } from './dto/update-extra-person-charge.dto';
+import { CreateExtraPersonChargeRequest, UpdateExtraPersonChargeRequest } from '@hotel/contracts/pricing';
 import { ExtraPersonCharge } from '../database/entities/extra-person-charge.entity';
+import { PricingAuditService } from '../common/pricing-audit.service';
 
 @Injectable()
 export class ExtraPersonChargesService {
   private readonly logger = new Logger(ExtraPersonChargesService.name);
 
-  constructor(private readonly repository: ExtraPersonChargesRepository) {}
+  constructor(
+    private readonly repository: ExtraPersonChargesRepository,
+    private readonly auditService: PricingAuditService,
+  ) {}
 
   async findAll(tenantId: string, hotelId: string): Promise<ExtraPersonCharge[]> {
     return this.repository.findAllByHotel(tenantId, hotelId);
@@ -32,7 +35,7 @@ export class ExtraPersonChargesService {
     return this.repository.findByRoomType(tenantId, hotelId, roomTypeId);
   }
 
-  async create(dto: CreateExtraPersonChargeDto): Promise<ExtraPersonCharge> {
+  async create(dto: CreateExtraPersonChargeRequest): Promise<ExtraPersonCharge> {
     this.logger.log(`Creating extra person charge for room type ${dto.roomTypeId}`);
 
     if (dto.maxOccupancy < dto.standardOccupancy) {
@@ -51,13 +54,24 @@ export class ExtraPersonChargesService {
       isActive: dto.isActive ?? true,
     });
 
-    return this.repository.save(charge);
+    const saved = await this.repository.save(charge);
+
+    await this.auditService.record({
+      tenantId: dto.tenantId, hotelId: dto.hotelId,
+      resourceType: 'extra_person_charge',
+      resourceId: saved.id, resourceName: dto.roomTypeId,
+      action: 'CREATED', newData: { ...saved },
+      performedBy: dto.performedBy, performedByName: dto.performedByName,
+    });
+
+    return saved;
   }
 
-  async update(id: string, tenantId: string, dto: UpdateExtraPersonChargeDto): Promise<ExtraPersonCharge> {
+  async update(id: string, tenantId: string, dto: UpdateExtraPersonChargeRequest): Promise<ExtraPersonCharge> {
     this.logger.log(`Updating extra person charge ${id}`);
 
     const charge = await this.findById(id, tenantId);
+    const previous = { ...charge };
 
     if (dto.maxOccupancy && dto.standardOccupancy) {
       if (dto.maxOccupancy < dto.standardOccupancy) {
@@ -66,13 +80,31 @@ export class ExtraPersonChargesService {
     }
 
     Object.assign(charge, dto);
-    return this.repository.save(charge);
+    const saved = await this.repository.save(charge);
+
+    await this.auditService.record({
+      tenantId, hotelId: charge.hotelId,
+      resourceType: 'extra_person_charge',
+      resourceId: id, resourceName: charge.roomTypeId,
+      action: 'UPDATED', previousData: previous, newData: { ...saved },
+      performedBy: dto.performedBy, performedByName: dto.performedByName,
+    });
+
+    return saved;
   }
 
-  async delete(id: string, tenantId: string): Promise<void> {
+  async delete(id: string, tenantId: string, performedBy?: string, performedByName?: string): Promise<void> {
     this.logger.log(`Deleting extra person charge ${id}`);
 
     const charge = await this.findById(id, tenantId);
     await this.repository.remove(charge);
+
+    await this.auditService.record({
+      tenantId, hotelId: charge.hotelId,
+      resourceType: 'extra_person_charge',
+      resourceId: id, resourceName: charge.roomTypeId,
+      action: 'DELETED', previousData: { ...charge },
+      performedBy, performedByName,
+    });
   }
 }

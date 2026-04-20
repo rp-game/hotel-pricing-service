@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException, BadRequestException } from '@nes
 import { LosDiscountsRepository } from './los-discounts.repository';
 import { CreateLosDiscountRequest, UpdateLosDiscountRequest } from '@hotel/contracts/pricing/nats';
 import { LosDiscount } from '../database/entities/los-discount.entity';
+import { PricingAuditService } from '../common/pricing-audit.service';
 
 const VALID_DISCOUNT_TYPES = ['PERCENTAGE', 'FIXED'];
 
@@ -9,7 +10,10 @@ const VALID_DISCOUNT_TYPES = ['PERCENTAGE', 'FIXED'];
 export class LosDiscountsService {
   private readonly logger = new Logger(LosDiscountsService.name);
 
-  constructor(private readonly repository: LosDiscountsRepository) {}
+  constructor(
+    private readonly repository: LosDiscountsRepository,
+    private readonly auditService: PricingAuditService,
+  ) {}
 
   async findAll(tenantId: string, hotelId: string, roomTypeId?: string): Promise<LosDiscount[]> {
     if (roomTypeId) {
@@ -52,13 +56,30 @@ export class LosDiscountsService {
       isActive: dto.isActive ?? true,
     });
 
-    return this.repository.save(discount);
+    const saved = await this.repository.save(discount);
+
+    await this.auditService.record({
+      tenantId: dto.tenantId, hotelId: dto.hotelId,
+      resourceType: 'los_discount',
+      resourceId: saved.id, resourceName: `${dto.minNights}+ nights`,
+      action: 'CREATED', newData: { ...saved },
+      performedBy: dto.performedBy, performedByName: dto.performedByName,
+    });
+
+    return saved;
   }
 
-  async update(id: string, tenantId: string, dto: Partial<UpdateLosDiscountRequest>): Promise<LosDiscount> {
+  async update(
+    id: string,
+    tenantId: string,
+    dto: Partial<UpdateLosDiscountRequest>,
+    performedBy?: string,
+    performedByName?: string,
+  ): Promise<LosDiscount> {
     this.logger.log(`Updating LOS discount ${id}`);
 
     const discount = await this.findById(id, tenantId);
+    const previous = { ...discount };
 
     if (dto.discountType && !VALID_DISCOUNT_TYPES.includes(dto.discountType.toUpperCase())) {
       throw new BadRequestException(
@@ -81,13 +102,31 @@ export class LosDiscountsService {
       discount.discountType = dto.discountType.toUpperCase();
     }
 
-    return this.repository.save(discount);
+    const saved = await this.repository.save(discount);
+
+    await this.auditService.record({
+      tenantId, hotelId: discount.hotelId,
+      resourceType: 'los_discount',
+      resourceId: id, resourceName: `${discount.minNights}+ nights`,
+      action: 'UPDATED', previousData: previous, newData: { ...saved },
+      performedBy, performedByName,
+    });
+
+    return saved;
   }
 
-  async delete(id: string, tenantId: string): Promise<void> {
+  async delete(id: string, tenantId: string, performedBy?: string, performedByName?: string): Promise<void> {
     this.logger.log(`Deleting LOS discount ${id}`);
 
     const discount = await this.findById(id, tenantId);
     await this.repository.remove(discount);
+
+    await this.auditService.record({
+      tenantId, hotelId: discount.hotelId,
+      resourceType: 'los_discount',
+      resourceId: id, resourceName: `${discount.minNights}+ nights`,
+      action: 'DELETED', previousData: { ...discount },
+      performedBy, performedByName,
+    });
   }
 }

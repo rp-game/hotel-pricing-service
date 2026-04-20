@@ -136,7 +136,7 @@ export class DateSpecificRatesNatsController {
       this.logger.log(`NATS: Updating date-specific rate ${data.id}`);
 
       const { id, tenantId, dto } = data;
-      const rate = await this.service.update(id, tenantId, dto);
+      const rate = await this.service.update(id, tenantId, dto, data.performedBy, data.performedByName);
 
       return NatsResponseHelper.success({
         data: mapSpecificDateRateToContract(rate),
@@ -153,7 +153,7 @@ export class DateSpecificRatesNatsController {
     try {
       this.logger.log(`NATS: Deleting date-specific rate ${data.id}`);
 
-      await this.service.delete(data.id, data.tenantId);
+      await this.service.delete(data.id, data.tenantId, data.performedBy, data.performedByName);
 
       return NatsResponseHelper.success({
         message: 'Date-specific rate deleted successfully',

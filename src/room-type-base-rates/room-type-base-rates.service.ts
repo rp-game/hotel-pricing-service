@@ -2,15 +2,9 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { RoomTypeBaseRate } from '../database/entities/room-type-base-rate.entity';
-import { CreateRoomTypeBaseRateDto } from './dto/create-room-type-base-rate.dto';
-import { UpdateRoomTypeBaseRateDto } from './dto/update-room-type-base-rate.dto';
+import { UpsertRoomTypeBaseRateRequest } from '@hotel/contracts/pricing';
+import { PricingAuditService } from '../common/pricing-audit.service';
 
-/**
- * RoomTypeBaseRatesService
- *
- * Simple CRUD service for room type base rates (Layer 1 - Foundation)
- * Manages one base rate per room type for simple pricing
- */
 @Injectable()
 export class RoomTypeBaseRatesService {
   private readonly logger = new Logger(RoomTypeBaseRatesService.name);
@@ -18,39 +12,19 @@ export class RoomTypeBaseRatesService {
   constructor(
     @InjectRepository(RoomTypeBaseRate)
     private readonly repository: Repository<RoomTypeBaseRate>,
+    private readonly auditService: PricingAuditService,
   ) {}
 
-  /**
-   * Get all room type base rates for a hotel
-   */
   async findAll(tenantId: string, hotelId: string): Promise<RoomTypeBaseRate[]> {
-    this.logger.log(`Finding all room type base rates for hotel ${hotelId}`);
-
     return this.repository.find({
-      where: {
-        tenantId,
-        hotelId,
-        isActive: true,
-      },
-      order: {
-        createdAt: 'DESC',
-      },
+      where: { tenantId, hotelId, isActive: true },
+      order: { createdAt: 'DESC' },
     });
   }
 
-  /**
-   * Get base rate for a specific room type
-   */
   async findOne(tenantId: string, hotelId: string, roomTypeId: string): Promise<RoomTypeBaseRate> {
-    this.logger.log(`Finding base rate for room type ${roomTypeId}`);
-
     const baseRate = await this.repository.findOne({
-      where: {
-        tenantId,
-        hotelId,
-        roomTypeId,
-        isActive: true,
-      },
+      where: { tenantId, hotelId, roomTypeId, isActive: true },
     });
 
     if (!baseRate) {
@@ -60,97 +34,108 @@ export class RoomTypeBaseRatesService {
     return baseRate;
   }
 
-  /**
-   * Create or update base rate for a room type
-   */
-  async upsert(
-    tenantId: string,
-    hotelId: string,
-    roomTypeId: string,
-    dto: CreateRoomTypeBaseRateDto | UpdateRoomTypeBaseRateDto,
-  ): Promise<RoomTypeBaseRate> {
+  async upsert(dto: UpsertRoomTypeBaseRateRequest): Promise<RoomTypeBaseRate> {
+    const { tenantId, hotelId, roomTypeId, performedBy, performedByName } = dto;
     this.logger.log(`Upserting base rate for room type ${roomTypeId}`);
 
-    // Check if base rate already exists
     const existing = await this.repository.findOne({
-      where: {
-        tenantId,
-        hotelId,
-        roomTypeId,
-      },
+      where: { tenantId, hotelId, roomTypeId },
     });
 
+    let saved: RoomTypeBaseRate;
+    let action: string;
+
     if (existing) {
-      // Update existing
+      const previous = { ...existing };
       existing.baseRate = dto.baseRate;
       existing.currency = dto.currency || existing.currency;
       existing.isActive = dto.isActive !== undefined ? dto.isActive : existing.isActive;
+      if (dto.hourlyRate !== undefined) existing.hourlyRate = dto.hourlyRate;
+      if (dto.weekdayRate !== undefined) existing.weekdayRate = dto.weekdayRate;
+      if (dto.weekendRate !== undefined) existing.weekendRate = dto.weekendRate;
+      if (dto.useWeekdayWeekend !== undefined) existing.useWeekdayWeekend = dto.useWeekdayWeekend;
 
-      // Update hourly rate if provided
-      if ('hourlyRate' in dto && dto.hourlyRate !== undefined) {
-        existing.hourlyRate = dto.hourlyRate;
-      }
+      saved = await this.repository.save(existing);
+      action = 'UPDATED';
 
-      // Update weekday/weekend rates if provided
-      if ('weekdayRate' in dto && dto.weekdayRate !== undefined) {
-        existing.weekdayRate = dto.weekdayRate;
-      }
-      if ('weekendRate' in dto && dto.weekendRate !== undefined) {
-        existing.weekendRate = dto.weekendRate;
-      }
-      if ('useWeekdayWeekend' in dto && dto.useWeekdayWeekend !== undefined) {
-        existing.useWeekdayWeekend = dto.useWeekdayWeekend;
-      }
-
-      return this.repository.save(existing);
+      await this.auditService.record({
+        tenantId, hotelId,
+        resourceType: 'base_rate',
+        resourceId: saved.id,
+        resourceName: roomTypeId,
+        action,
+        previousData: previous,
+        newData: { ...saved },
+        performedBy, performedByName,
+      });
     } else {
-      // Create new
       const newRate = this.repository.create({
-        tenantId,
-        hotelId,
-        roomTypeId,
+        tenantId, hotelId, roomTypeId,
         baseRate: dto.baseRate,
-        hourlyRate: ('hourlyRate' in dto) ? dto.hourlyRate : undefined,
-        weekdayRate: ('weekdayRate' in dto) ? dto.weekdayRate : undefined,
-        weekendRate: ('weekendRate' in dto) ? dto.weekendRate : undefined,
-        useWeekdayWeekend: ('useWeekdayWeekend' in dto) ? dto.useWeekdayWeekend : false,
+        hourlyRate: dto.hourlyRate,
+        weekdayRate: dto.weekdayRate,
+        weekendRate: dto.weekendRate,
+        useWeekdayWeekend: dto.useWeekdayWeekend ?? false,
         currency: dto.currency || 'VND',
         isActive: dto.isActive !== undefined ? dto.isActive : true,
       });
 
-      return this.repository.save(newRate);
+      saved = await this.repository.save(newRate);
+      action = 'CREATED';
+
+      await this.auditService.record({
+        tenantId, hotelId,
+        resourceType: 'base_rate',
+        resourceId: saved.id,
+        resourceName: roomTypeId,
+        action,
+        newData: { ...saved },
+        performedBy, performedByName,
+      });
     }
+
+    return saved;
   }
 
-  /**
-   * Delete base rate for a room type (soft delete by setting isActive = false)
-   */
-  async remove(tenantId: string, hotelId: string, roomTypeId: string): Promise<void> {
+  async remove(tenantId: string, hotelId: string, roomTypeId: string, performedBy?: string, performedByName?: string): Promise<void> {
     this.logger.log(`Removing base rate for room type ${roomTypeId}`);
 
     const baseRate = await this.findOne(tenantId, hotelId, roomTypeId);
+    const previous = { ...baseRate };
     baseRate.isActive = false;
-
     await this.repository.save(baseRate);
+
+    await this.auditService.record({
+      tenantId, hotelId,
+      resourceType: 'base_rate',
+      resourceId: baseRate.id,
+      resourceName: roomTypeId,
+      action: 'DELETED',
+      previousData: previous,
+      performedBy, performedByName,
+    });
   }
 
-  /**
-   * Bulk upsert base rates for multiple room types
-   */
   async bulkUpsert(
     tenantId: string,
     hotelId: string,
     rates: Array<{ roomTypeId: string; baseRate: number; currency?: string }>,
+    performedBy?: string,
+    performedByName?: string,
   ): Promise<RoomTypeBaseRate[]> {
     this.logger.log(`Bulk upserting ${rates.length} base rates`);
 
     const results: RoomTypeBaseRate[] = [];
-
     for (const rate of rates) {
-      const result = await this.upsert(tenantId, hotelId, rate.roomTypeId, rate);
+      const result = await this.upsert({
+        tenantId, hotelId,
+        roomTypeId: rate.roomTypeId,
+        baseRate: rate.baseRate,
+        currency: rate.currency,
+        performedBy, performedByName,
+      } as UpsertRoomTypeBaseRateRequest);
       results.push(result);
     }
-
     return results;
   }
 }

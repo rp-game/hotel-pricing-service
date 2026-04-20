@@ -1,8 +1,6 @@
 import { Controller, Logger } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { ExtraPersonChargesService } from './extra-person-charges.service';
-import { CreateExtraPersonChargeDto } from './dto/create-extra-person-charge.dto';
-import { UpdateExtraPersonChargeDto } from './dto/update-extra-person-charge.dto';
 import {
   FindAllExtraPersonChargesRequest,
   FindAllExtraPersonChargesNatsResponse,
@@ -74,8 +72,7 @@ export class ExtraPersonChargesNatsController {
     try {
       this.logger.log(`NATS: Updating extra person charge ${data.id}`);
 
-      const { id, tenantId, ...updateDto } = data;
-      const charge = await this.service.update(id, tenantId, updateDto);
+      const charge = await this.service.update(data.id, data.tenantId, data);
 
       return NatsResponseHelper.success({
         data: convertDatesToISO(charge),
@@ -92,7 +89,7 @@ export class ExtraPersonChargesNatsController {
     try {
       this.logger.log(`NATS: Deleting extra person charge ${data.id}`);
 
-      await this.service.delete(data.id, data.tenantId);
+      await this.service.delete(data.id, data.tenantId, data.performedBy, data.performedByName);
 
       return NatsResponseHelper.success({
         message: 'Extra person charge deleted successfully',
