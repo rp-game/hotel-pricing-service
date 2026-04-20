@@ -5,7 +5,7 @@ import {
   ListPricingAuditLogRequest,
   ListPricingAuditLogResponse,
 } from '@hotel/contracts/pricing/nats';
-import { NatsResponse } from '@hotel/contracts/common';
+import { NatsResponseHelper, NatsResponse } from './nats-response.helper';
 
 @Controller()
 export class PricingAuditLogNatsController {
@@ -23,10 +23,10 @@ export class PricingAuditLogNatsController {
     this.logger.log(`Listing pricing audit log for tenant ${payload.tenantId}`);
     try {
       const data = await this.auditService.list(payload);
-      return { success: true, data };
+      return NatsResponseHelper.success(data);
     } catch (error) {
       this.logger.error('Failed to list pricing audit log', error);
-      return { success: false, error: error?.message || 'Failed to list pricing audit log' };
+      return NatsResponseHelper.fromError(error);
     }
   }
 }
