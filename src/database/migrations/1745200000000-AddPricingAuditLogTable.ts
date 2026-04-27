@@ -5,7 +5,7 @@ export class AddPricingAuditLogTable1745200000000 implements MigrationInterface 
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
-      CREATE TABLE "pricing_audit_log" (
+      CREATE TABLE IF NOT EXISTS "pricing_audit_log" (
         "id" uuid NOT NULL DEFAULT uuid_generate_v4(),
         "tenant_id" uuid NOT NULL,
         "hotel_id" uuid NOT NULL,
@@ -23,12 +23,12 @@ export class AddPricingAuditLogTable1745200000000 implements MigrationInterface 
     `);
 
     await queryRunner.query(`
-      CREATE INDEX "idx_pricing_audit_log_tenant_hotel_created"
+      CREATE INDEX IF NOT EXISTS "idx_pricing_audit_log_tenant_hotel_created"
       ON "pricing_audit_log" ("tenant_id", "hotel_id", "created_at")
     `);
 
     await queryRunner.query(`
-      CREATE INDEX "idx_pricing_audit_log_resource"
+      CREATE INDEX IF NOT EXISTS "idx_pricing_audit_log_resource"
       ON "pricing_audit_log" ("resource_type", "resource_id")
     `);
   }
