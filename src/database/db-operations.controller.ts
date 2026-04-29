@@ -1,12 +1,16 @@
 import { Controller, Logger } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { DbOperationsService, DbOperation } from './db-operations.service';
+import { HotelDeleteService } from './hotel-delete.service';
 
 @Controller()
 export class DbOperationsController {
   private readonly logger = new Logger(DbOperationsController.name);
 
-  constructor(private readonly dbOperationsService: DbOperationsService) {}
+  constructor(
+    private readonly dbOperationsService: DbOperationsService,
+    private readonly hotelDeleteService: HotelDeleteService,
+  ) {}
 
   @MessagePattern('pricing-service.db.migrate')
   async handleMigrate(@Payload() payload: { operation: string; reset?: boolean }) {
@@ -36,6 +40,16 @@ export class DbOperationsController {
   async handleResetAndSeed(@Payload() payload: { operation: string; reset?: boolean }) {
     this.logger.log('Received reset_and_seed message:', payload);
     return this.dbOperationsService.execute(DbOperation.RESET_AND_SEED, payload);
+  }
+
+  @MessagePattern('pricing-service.hotel.delete')
+  async handleHotelDelete(@Payload() payload: { hotelId: string; tenantId: string }) {
+    try {
+      const deletedCount = await this.hotelDeleteService.deleteByHotel(payload.hotelId);
+      return { success: true, hotelId: payload.hotelId, deletedCount };
+    } catch (e) {
+      return { success: false, hotelId: payload.hotelId, deletedCount: 0, error: e.message };
+    }
   }
 
 }

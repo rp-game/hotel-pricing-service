@@ -3,6 +3,7 @@ import { ClientsModule, Transport } from '@nestjs/microservices';
 import { DbOperationsService } from './db-operations.service';
 import { DbOperationsController } from './db-operations.controller';
 import { SeedingModule } from './seeders/seeding.module';
+import { HotelDeleteService } from './hotel-delete.service';
 
 @Module({
   imports: [
@@ -18,7 +19,7 @@ import { SeedingModule } from './seeders/seeding.module';
     ]),
   ],
   controllers: [DbOperationsController],
-  providers: [DbOperationsService],
+  providers: [DbOperationsService, HotelDeleteService],
   exports: [DbOperationsService],
 })
 export class DbOperationsModule {}
