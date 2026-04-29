@@ -1,6 +1,7 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Inject } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { ClientProxy } from '@nestjs/microservices';
 import { RoomTypeBaseRate } from '../database/entities/room-type-base-rate.entity';
 import { UpsertRoomTypeBaseRateRequest } from '@hotel/contracts/pricing';
 import { PricingAuditService } from '../common/pricing-audit.service';
@@ -13,6 +14,7 @@ export class RoomTypeBaseRatesService {
     @InjectRepository(RoomTypeBaseRate)
     private readonly repository: Repository<RoomTypeBaseRate>,
     private readonly auditService: PricingAuditService,
+    @Inject('AUDIT_NATS') private readonly natsClient: ClientProxy,
   ) {}
 
   async findAll(tenantId: string, hotelId: string): Promise<RoomTypeBaseRate[]> {
@@ -93,6 +95,13 @@ export class RoomTypeBaseRatesService {
         performedBy, performedByName,
       });
     }
+
+    this.natsClient.emit('pricing.room-type-base-rate.updated', {
+      tenantId: saved.tenantId,
+      hotelId: saved.hotelId,
+      roomTypeId: saved.roomTypeId,
+      baseRate: saved.baseRate,
+    });
 
     return saved;
   }
