@@ -312,26 +312,23 @@ export class RatePlanService {
   }
 
   /**
-   * Soft delete a rate plan
+   * Hard delete a rate plan and all its children
    */
   async delete(id: string, performedBy?: string, performedByName?: string): Promise<void> {
     const ratePlan = await this.findById(id);
 
-    // Check if any base_rates are using this rate plan
-    const usageCount = await this.ratePlanRepository
-      .createQueryBuilder('rp')
-      .innerJoin('base_rates', 'br', 'br.rate_plan_id = rp.id')
-      .where('rp.id = :id', { id })
-      .getCount();
-
-    if (usageCount > 0) {
-      throw new BadRequestException(
-        `Cannot delete rate plan ${id} - it is currently used by ${usageCount} rate(s)`,
+    await this.ratePlanRepository.manager.transaction(async (manager) => {
+      // channel_rate_overrides → rate_plan_pricing → channel_rate_mappings → rate_plans
+      await manager.query(
+        `DELETE FROM channel_rate_overrides WHERE base_rate_id IN (SELECT id FROM rate_plan_pricing WHERE rate_plan_id = $1)`,
+        [id],
       );
-    }
+      await manager.query(`DELETE FROM rate_plan_pricing WHERE rate_plan_id = $1`, [id]);
+      await manager.query(`DELETE FROM channel_rate_mappings WHERE rate_plan_id = $1`, [id]);
+      await manager.query(`DELETE FROM rate_plans WHERE id = $1`, [id]);
+    });
 
-    await this.ratePlanRepository.update(id, { isActive: false });
-    this.logger.log(`Rate plan soft deleted: ${id}`);
+    this.logger.log(`Rate plan hard deleted: ${id}`);
 
     await this.auditService.record({
       tenantId: ratePlan.tenantId,
