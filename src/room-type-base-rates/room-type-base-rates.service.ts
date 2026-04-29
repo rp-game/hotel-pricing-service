@@ -14,7 +14,7 @@ export class RoomTypeBaseRatesService {
     @InjectRepository(RoomTypeBaseRate)
     private readonly repository: Repository<RoomTypeBaseRate>,
     private readonly auditService: PricingAuditService,
-    @Inject('AUDIT_NATS') private readonly natsClient: ClientProxy,
+    @Inject('PRICING_NATS') private readonly natsClient: ClientProxy,
   ) {}
 
   async findAll(tenantId: string, hotelId: string): Promise<RoomTypeBaseRate[]> {
