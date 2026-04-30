@@ -1,7 +1,7 @@
 import { Injectable, Logger, Inject } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ClientProxy } from '@nestjs/microservices';
-import { Repository, Between, LessThanOrEqual, MoreThanOrEqual, In } from 'typeorm';
+import { Repository, Between, LessThanOrEqual, MoreThanOrEqual, In, IsNull } from 'typeorm';
 import { firstValueFrom } from 'rxjs';
 import { GetRatesDto } from './dto/get-rates.dto';
 import { CalculateRateDto } from './dto/calculate-rate.dto';
@@ -302,6 +302,7 @@ export class RatesService {
       grossAmount: 0,
       ratePlanAdjustment: undefined as { ratePlanId: string; ratePlanName: string; type: string; value: number; originalAmount: number; adjustedAmount: number } | undefined,
       perNightRates: [] as number[],
+      adjustmentPercentages: {} as { occupancy?: number; advanceBooking?: number; lengthOfStay?: number; lastMinute?: number; yield?: number },
     };
     let adjustmentDetails: string[] = [];
 
@@ -392,6 +393,13 @@ export class RatesService {
       );
 
       this.logger.log(`📊 Dynamic adjustments: advance=${adjustments.advanceBookingDiscount}%, los=${adjustments.lengthOfStayDiscount}%, details=${JSON.stringify(adjustments.details)}`);
+      breakdown.adjustmentPercentages = {
+        occupancy: adjustments.occupancyAdjustment,
+        advanceBooking: adjustments.advanceBookingDiscount,
+        lengthOfStay: adjustments.lengthOfStayDiscount,
+        lastMinute: adjustments.lastMinuteDiscount,
+        yield: adjustments.yieldAdjustment,
+      };
 
       // 4. Apply seasonal rate adjustments (OVERNIGHT only)
       const seasonalAdjustment = await this.calculateSeasonalAdjustments(
@@ -448,24 +456,18 @@ export class RatesService {
         breakdown.occupancyAdjustment = occupancyAmount;
       }
 
-      // Apply discounts sequentially (compounding): always combine BOTH when they both apply
-      // 1. Apply advance booking discount first (if no seasonal adjustment)
-      // 2. Then apply LOS discount to the remaining amount (if no seasonal adjustment)
-      if (seasonalAdjustment === 0) {
-        if (adjustments.advanceBookingDiscount !== 0) {
-          const advanceAmount = (finalRate * adjustments.advanceBookingDiscount) / 100;
-          this.logger.log(`Applying advance discount: currentRate=${finalRate}, advance%=${adjustments.advanceBookingDiscount}, advanceAmount=${advanceAmount}`);
-          finalRate += advanceAmount;
-          breakdown.advanceBookingDiscount = advanceAmount;
-        }
+      if (adjustments.advanceBookingDiscount !== 0) {
+        const advanceAmount = (finalRate * adjustments.advanceBookingDiscount) / 100;
+        this.logger.log(`Applying advance discount: currentRate=${finalRate}, advance%=${adjustments.advanceBookingDiscount}, advanceAmount=${advanceAmount}`);
+        finalRate += advanceAmount;
+        breakdown.advanceBookingDiscount = advanceAmount;
+      }
 
-        // Apply LOS discount to the rate after advance discount (sequential/compound)
-        if (adjustments.lengthOfStayDiscount !== 0) {
-          const losAmount = (finalRate * adjustments.lengthOfStayDiscount) / 100;
-          this.logger.log(`Applying LOS discount: currentRate=${finalRate}, los%=${adjustments.lengthOfStayDiscount}, losAmount=${losAmount}`);
-          finalRate += losAmount;
-          breakdown.lengthOfStayDiscount = losAmount;
-        }
+      if (adjustments.lengthOfStayDiscount !== 0) {
+        const losAmount = (finalRate * adjustments.lengthOfStayDiscount) / 100;
+        this.logger.log(`Applying LOS discount: currentRate=${finalRate}, los%=${adjustments.lengthOfStayDiscount}, losAmount=${losAmount}`);
+        finalRate += losAmount;
+        breakdown.lengthOfStayDiscount = losAmount;
       }
 
       // Apply last minute discount
@@ -613,16 +615,17 @@ export class RatesService {
     if (bd) {
       if (bd.seasonalAdjustment && bd.seasonalAdjustment !== 0)
         baseAdjustments.push({ name: 'Điều chỉnh theo mùa', description: 'Seasonal rate adjustment', percentage: 0, amount: bd.seasonalAdjustment * nights });
+      const pct = bd.adjustmentPercentages || {};
       if (bd.occupancyAdjustment && bd.occupancyAdjustment !== 0)
-        baseAdjustments.push({ name: 'Điều chỉnh theo công suất', description: 'Occupancy-based adjustment', percentage: 0, amount: bd.occupancyAdjustment * nights });
+        baseAdjustments.push({ name: 'Điều chỉnh theo công suất', description: `Occupancy-based adjustment${pct.occupancy ? ` (${pct.occupancy}%)` : ''}`, percentage: pct.occupancy ?? 0, amount: bd.occupancyAdjustment * nights });
       if (bd.advanceBookingDiscount && bd.advanceBookingDiscount !== 0)
-        baseAdjustments.push({ name: 'Giảm giá đặt sớm', description: 'Advance booking discount', percentage: 0, amount: bd.advanceBookingDiscount * nights });
+        baseAdjustments.push({ name: 'Giảm giá đặt sớm', description: `Đặt trước: giảm ${Math.abs(pct.advanceBooking ?? 0)}%`, percentage: pct.advanceBooking ?? 0, amount: bd.advanceBookingDiscount * nights });
       if (bd.lengthOfStayDiscount && bd.lengthOfStayDiscount !== 0)
-        baseAdjustments.push({ name: 'Giảm giá theo số đêm', description: 'Length of stay discount', percentage: 0, amount: bd.lengthOfStayDiscount * nights });
+        baseAdjustments.push({ name: 'Giảm giá theo số đêm', description: `Lưu trú ${nights} đêm: giảm ${Math.abs(pct.lengthOfStay ?? 0)}%`, percentage: pct.lengthOfStay ?? 0, amount: bd.lengthOfStayDiscount * nights });
       if (bd.lastMinuteDiscount && bd.lastMinuteDiscount !== 0)
-        baseAdjustments.push({ name: 'Giảm giá phút cuối', description: 'Last minute discount', percentage: 0, amount: bd.lastMinuteDiscount * nights });
+        baseAdjustments.push({ name: 'Giảm giá phút cuối', description: `Last minute: giảm ${Math.abs(pct.lastMinute ?? 0)}%`, percentage: pct.lastMinute ?? 0, amount: bd.lastMinuteDiscount * nights });
       if (bd.yieldAdjustment && bd.yieldAdjustment !== 0)
-        baseAdjustments.push({ name: 'Điều chỉnh yield', description: 'Yield management adjustment', percentage: 0, amount: bd.yieldAdjustment * nights });
+        baseAdjustments.push({ name: 'Điều chỉnh yield', description: `Yield management: ${pct.yield ?? 0}%`, percentage: pct.yield ?? 0, amount: bd.yieldAdjustment * nights });
     }
 
     const baseBreakdown = buildBreakdown(perNightRatesFromBase, baseAdjustments);
@@ -1160,12 +1163,10 @@ export class RatesService {
     
     // Get dynamic pricing rules
     const rules = await this.dynamicPricingRuleRepository.find({
-      where: {
-        tenantId,
-        hotelId,
-        roomTypeId,
-        isActive: true,
-      },
+      where: [
+        { tenantId, hotelId, roomTypeId, isActive: true },
+        { tenantId, hotelId, roomTypeId: IsNull(), isActive: true },
+      ],
       order: { priority: 'ASC' },
     });
     
@@ -1221,33 +1222,6 @@ export class RatesService {
             details.push(`Last minute discount: ${rule.adjustmentValue}% (${daysUntilCheckIn} days to arrival)`);
           }
           break;
-      }
-    }
-    
-    // Apply hardcoded advance booking discount (if no DB rules exist)
-    // This ensures advance booking discounts work even without database configuration
-    if (advanceBookingDiscount === 0 && daysUntilCheckIn > 0) {
-      if (daysUntilCheckIn >= 30) {
-        advanceBookingDiscount = -20; // 20% discount for 30+ days
-        details.push(`Advance booking discount: -20% (${daysUntilCheckIn} days in advance)`);
-      } else if (daysUntilCheckIn >= 7) {
-        advanceBookingDiscount = -10; // 10% discount for 7-29 days
-        details.push(`Advance booking discount: -10% (${daysUntilCheckIn} days in advance)`);
-      }
-    }
-
-    // Apply hardcoded length of stay discount (fallback if no DB rules exist)
-    // This ensures LOS discounts work even without database configuration
-    if (lengthOfStayDiscount === 0) {
-      if (nights >= 11) {
-        lengthOfStayDiscount = -15; // 15% discount for 11+ nights
-        details.push(`Length of stay discount: -15% (${nights} nights)`);
-      } else if (nights >= 6) {
-        lengthOfStayDiscount = -10; // 10% discount for 6-10 nights
-        details.push(`Length of stay discount: -10% (${nights} nights)`);
-      } else if (nights >= 3) {
-        lengthOfStayDiscount = -5; // 5% discount for 3-5 nights
-        details.push(`Length of stay discount: -5% (${nights} nights)`);
       }
     }
     
