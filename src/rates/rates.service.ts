@@ -342,6 +342,7 @@ export class RatesService {
             grossAmount: 0,
             ratePlanAdjustment: undefined,
             perNightRates: [],
+            adjustmentPercentages: {},
           };
           adjustmentDetails = [
             `Tiered blocks: ${calculation.breakdown.blocks.map(b => `${b.blockName} = ${b.charge} VND`).join(', ')}`,
