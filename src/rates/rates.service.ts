@@ -362,12 +362,14 @@ export class RatesService {
           nights = 1;
         }
       } else {
-        // Fallback to simple hourlyRate calculation (backward compatibility)
-        this.logger.log(`HOURLY BOOKING: No active HourlyPricingRule found, using simple hourly rate`);
-        const hourlyRate = baseRateEntityObj?.hourlyRate || (baseRateEntityObj?.baseRate / 24) || (calculatedRate / 24);
-        effectiveRate = hourlyRate;
+        // No active HourlyPricingRule — require explicit hourlyRate config
+        if (!baseRateEntityObj?.hourlyRate) {
+          throw new Error(`Hourly rate not configured for room type ${roomTypeId}. Please set up hourly pricing rules or configure an hourly rate before accepting hourly bookings.`);
+        }
+        this.logger.log(`HOURLY BOOKING: No active HourlyPricingRule found, using configured hourlyRate`);
+        effectiveRate = baseRateEntityObj.hourlyRate;
         units = this.calculateHours(startTime, endTime);
-        nights = 1; // Set to 1 for backward compatibility
+        nights = 1;
       }
     } else {
       // For overnight bookings: use base rate
@@ -497,6 +499,9 @@ export class RatesService {
     finalRate = Math.round(finalRate * 100) / 100;
 
     // Calculate tax using hotel's tax configuration
+    if (!calculateRateDto.taxConfiguration) {
+      throw new Error(`Tax configuration is required for rate calculation (hotel: ${hotelId}). Please configure VAT and service charge rates in hotel settings.`);
+    }
     const taxResult = calculateTax(finalRate, calculateRateDto.taxConfiguration);
     breakdown.taxes = taxResult.totalTax;
     breakdown.taxBreakdown = {
@@ -1050,8 +1055,7 @@ export class RatesService {
       weekendRate = Number(roomTypeBaseRate.weekendRate) || foundationRate;
       this.logger.log(`Foundation rate for room type ${roomTypeId}: ${foundationRate}, useWeekdayWeekend=${useWeekdayWeekend}`);
     } catch (error) {
-      this.logger.warn(`No foundation rate found for room type ${roomTypeId}, using default`);
-      foundationRate = 100;
+      throw new Error(`No base rate configured for room type ${roomTypeId}. Please configure base rates before calculating prices.`);
     }
 
     // Layer 2: Check for advanced pricing in rate_plan_pricing (date-specific overrides)
@@ -1182,18 +1186,23 @@ export class RatesService {
       },
     });
     
-    const currentOccupancy = occupancyData ? Number(occupancyData.occupancyPercentage) : 50; // Default 50%
-    
+    const hasOccupancyData = !!occupancyData;
+    const currentOccupancy = hasOccupancyData ? Number(occupancyData.occupancyPercentage) : null;
+
     // Calculate days until check-in
     const today = new Date();
     const daysUntilCheckIn = Math.ceil((checkInDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-    
+
     // Apply dynamic pricing rules from database
     for (const rule of rules) {
       switch (rule.ruleType) {
         case 'occupancy':
+          if (currentOccupancy === null) {
+            this.logger.log(`Skipping occupancy rule — no occupancy data for room type ${roomTypeId} on ${checkIn}`);
+            break;
+          }
           const occupancyRule = rule.ruleConfig;
-          if (currentOccupancy >= occupancyRule.minOccupancy && 
+          if (currentOccupancy >= occupancyRule.minOccupancy &&
               currentOccupancy <= occupancyRule.maxOccupancy) {
             occupancyAdjustment += Number(rule.adjustmentValue);
             details.push(`Occupancy adjustment: ${rule.adjustmentValue}% (current occupancy: ${currentOccupancy}%)`);

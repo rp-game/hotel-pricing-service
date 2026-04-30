@@ -416,8 +416,11 @@ export class PromotionsService {
     let applicableAmount = 0;
 
     if (promotion.discountType === 'FREE_NIGHT') {
-      const stayRequired = promotion.freeNightStayRequired || 3;
-      const freeCount = promotion.freeNightCount || 1;
+      if (!promotion.freeNightStayRequired || !promotion.freeNightCount) {
+        return { isValid: false, promoCode: req.promotionCode, message: 'Promotion FREE_NIGHT chưa được cấu hình đầy đủ.' };
+      }
+      const stayRequired = promotion.freeNightStayRequired;
+      const freeCount = promotion.freeNightCount;
       if (stayLength < stayRequired) {
         return { isValid: false, promoCode: req.promotionCode, message: `Cần ở tối thiểu ${stayRequired} đêm để được tặng ${freeCount} đêm. (Minimum ${stayRequired} nights required for ${freeCount} free night(s).)` };
       }

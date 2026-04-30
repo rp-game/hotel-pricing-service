@@ -196,19 +196,27 @@ export class YieldManagementService {
                  dataDate.getDate() === forecastDate.getDate();
         });
         
-        let expectedOccupancy = 65; // Default fallback
-        let confidenceLevel = 'low';
-        
-        if (historicalForDate.length > 0) {
-          const avgOccupancy = historicalForDate.reduce((sum, data) => sum + data.occupancyPercentage, 0) / historicalForDate.length;
-          expectedOccupancy = Math.round(avgOccupancy);
-          confidenceLevel = historicalForDate.length >= 3 ? 'high' : historicalForDate.length >= 2 ? 'medium' : 'low';
+        if (historicalForDate.length === 0) {
+          // No historical data — skip yield adjustment for this date
+          forecast.push({
+            date,
+            roomType: roomTypeId || 'all',
+            expectedOccupancy: null,
+            confidenceLevel: 'none',
+            demandTrend: 'unknown',
+            adjustmentValue: 0,
+          });
+          continue;
         }
-        
+
+        const avgOccupancy = historicalForDate.reduce((sum, data) => sum + data.occupancyPercentage, 0) / historicalForDate.length;
+        const expectedOccupancy = Math.round(avgOccupancy);
+        const confidenceLevel = historicalForDate.length >= 3 ? 'high' : historicalForDate.length >= 2 ? 'medium' : 'low';
+
         // Determine demand trend based on occupancy
         let demandTrend = 'stable';
         let adjustmentValue = 0;
-        
+
         if (expectedOccupancy >= 85) {
           demandTrend = 'very_high';
           adjustmentValue = 15;
