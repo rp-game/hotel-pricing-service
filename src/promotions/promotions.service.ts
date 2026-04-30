@@ -416,7 +416,7 @@ export class PromotionsService {
     let applicableAmount = 0;
 
     if (promotion.discountType === 'FREE_NIGHT') {
-      if (!promotion.freeNightStayRequired || !promotion.freeNightCount) {
+      if (promotion.freeNightStayRequired == null || promotion.freeNightCount == null) {
         return { isValid: false, promoCode: req.promotionCode, message: 'Promotion FREE_NIGHT chưa được cấu hình đầy đủ.' };
       }
       const stayRequired = promotion.freeNightStayRequired;

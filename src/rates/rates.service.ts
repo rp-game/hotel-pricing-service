@@ -262,6 +262,10 @@ export class RatesService {
   async calculateRate(calculateRateDto: CalculateRateDto): Promise<DynamicRateCalculation> {
     this.logger.log(`Calculating rates with params: ${JSON.stringify(calculateRateDto)}`);
 
+    if (!calculateRateDto.taxConfiguration) {
+      throw new Error(`Tax configuration is required for rate calculation (hotel: ${calculateRateDto.hotelId}). Please configure VAT and service charge rates in hotel settings.`);
+    }
+
     const { tenantId, hotelId, roomTypeId, checkIn, checkOut, guests, bookingType, startTime, endTime, promotionId, ratePlanId } = calculateRateDto;
 
     // Determine if this is an hourly booking (default to OVERNIGHT for backward compatibility)
@@ -499,9 +503,6 @@ export class RatesService {
     finalRate = Math.round(finalRate * 100) / 100;
 
     // Calculate tax using hotel's tax configuration
-    if (!calculateRateDto.taxConfiguration) {
-      throw new Error(`Tax configuration is required for rate calculation (hotel: ${hotelId}). Please configure VAT and service charge rates in hotel settings.`);
-    }
     const taxResult = calculateTax(finalRate, calculateRateDto.taxConfiguration);
     breakdown.taxes = taxResult.totalTax;
     breakdown.taxBreakdown = {
@@ -546,10 +547,10 @@ export class RatesService {
     } as CalculateRateDto);
 
     const nights = baseResult.nights || baseResult.units || 1;
-    const taxConfig = request.taxConfiguration ?? {
-      vatRate: (baseResult.breakdown?.taxBreakdown as any)?.vat?.rate ?? 8,
-      serviceChargeRate: (baseResult.breakdown?.taxBreakdown as any)?.serviceCharge?.rate ?? 0,
-    };
+    if (!request.taxConfiguration) {
+      throw new Error(`Tax configuration is required (hotel: ${request.hotelId}). Please configure VAT and service charge rates in hotel settings.`);
+    }
+    const taxConfig = request.taxConfiguration;
 
     this.logger.log(`[calculateRateForPlans] checkIn=${request.checkIn} checkOut=${request.checkOut} nights=${nights}`);
     this.logger.log(`[calculateRateForPlans] baseResult.calculatedRate=${baseResult.calculatedRate} (per-night avg net)`);
@@ -620,18 +621,18 @@ export class RatesService {
     const bd = baseResult.breakdown as any;
     if (bd) {
       if (bd.seasonalAdjustment && bd.seasonalAdjustment !== 0)
-        baseAdjustments.push({ name: 'Điều chỉnh theo mùa', description: 'Seasonal rate adjustment', percentage: 0, amount: bd.seasonalAdjustment * nights });
+        baseAdjustments.push({ name: 'Điều chỉnh theo mùa', description: 'Seasonal rate adjustment', percentage: 0, amount: bd.seasonalAdjustment });
       const pct = bd.adjustmentPercentages || {};
       if (bd.occupancyAdjustment && bd.occupancyAdjustment !== 0)
-        baseAdjustments.push({ name: 'Điều chỉnh theo công suất', description: `Occupancy-based adjustment${pct.occupancy ? ` (${pct.occupancy}%)` : ''}`, percentage: pct.occupancy ?? 0, amount: bd.occupancyAdjustment * nights });
+        baseAdjustments.push({ name: 'Điều chỉnh theo công suất', description: `Occupancy-based adjustment${pct.occupancy ? ` (${pct.occupancy}%)` : ''}`, percentage: pct.occupancy ?? 0, amount: bd.occupancyAdjustment });
       if (bd.advanceBookingDiscount && bd.advanceBookingDiscount !== 0)
-        baseAdjustments.push({ name: 'Giảm giá đặt sớm', description: `Đặt trước: giảm ${Math.abs(pct.advanceBooking ?? 0)}%`, percentage: pct.advanceBooking ?? 0, amount: bd.advanceBookingDiscount * nights });
+        baseAdjustments.push({ name: 'Giảm giá đặt sớm', description: `Đặt trước: giảm ${Math.abs(pct.advanceBooking ?? 0)}%`, percentage: pct.advanceBooking ?? 0, amount: bd.advanceBookingDiscount });
       if (bd.lengthOfStayDiscount && bd.lengthOfStayDiscount !== 0)
-        baseAdjustments.push({ name: 'Giảm giá theo số đêm', description: `Lưu trú ${nights} đêm: giảm ${Math.abs(pct.lengthOfStay ?? 0)}%`, percentage: pct.lengthOfStay ?? 0, amount: bd.lengthOfStayDiscount * nights });
+        baseAdjustments.push({ name: 'Giảm giá theo số đêm', description: `Lưu trú ${nights} đêm: giảm ${Math.abs(pct.lengthOfStay ?? 0)}%`, percentage: pct.lengthOfStay ?? 0, amount: bd.lengthOfStayDiscount });
       if (bd.lastMinuteDiscount && bd.lastMinuteDiscount !== 0)
-        baseAdjustments.push({ name: 'Giảm giá phút cuối', description: `Last minute: giảm ${Math.abs(pct.lastMinute ?? 0)}%`, percentage: pct.lastMinute ?? 0, amount: bd.lastMinuteDiscount * nights });
+        baseAdjustments.push({ name: 'Giảm giá phút cuối', description: `Last minute: giảm ${Math.abs(pct.lastMinute ?? 0)}%`, percentage: pct.lastMinute ?? 0, amount: bd.lastMinuteDiscount });
       if (bd.yieldAdjustment && bd.yieldAdjustment !== 0)
-        baseAdjustments.push({ name: 'Điều chỉnh yield', description: `Yield management: ${pct.yield ?? 0}%`, percentage: pct.yield ?? 0, amount: bd.yieldAdjustment * nights });
+        baseAdjustments.push({ name: 'Điều chỉnh yield', description: `Yield management: ${pct.yield ?? 0}%`, percentage: pct.yield ?? 0, amount: bd.yieldAdjustment });
     }
 
     const baseBreakdown = buildBreakdown(perNightRatesFromBase, baseAdjustments);

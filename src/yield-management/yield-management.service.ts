@@ -197,7 +197,7 @@ export class YieldManagementService {
         });
         
         if (historicalForDate.length === 0) {
-          // No historical data — skip yield adjustment for this date
+          // No historical data — no yield adjustment, push neutral entry
           forecast.push({
             date,
             roomType: roomTypeId || 'all',
@@ -206,7 +206,7 @@ export class YieldManagementService {
             demandTrend: 'unknown',
             adjustmentValue: 0,
           });
-          continue;
+          continue; // already pushed, skip rest of loop body
         }
 
         const avgOccupancy = historicalForDate.reduce((sum, data) => sum + data.occupancyPercentage, 0) / historicalForDate.length;
