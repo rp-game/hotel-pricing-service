@@ -301,6 +301,7 @@ export class RatesService {
       taxBreakdown: undefined as { serviceCharge: { rate: number; amount: number }; vat: { rate: number; amount: number } } | undefined,
       grossAmount: 0,
       ratePlanAdjustment: undefined as { ratePlanId: string; ratePlanName: string; type: string; value: number; originalAmount: number; adjustedAmount: number } | undefined,
+      perNightRates: [] as number[],
     };
     let adjustmentDetails: string[] = [];
 
@@ -339,6 +340,7 @@ export class RatesService {
             taxBreakdown: undefined,
             grossAmount: 0,
             ratePlanAdjustment: undefined,
+            perNightRates: [],
           };
           adjustmentDetails = [
             `Tiered blocks: ${calculation.breakdown.blocks.map(b => `${b.blockName} = ${b.charge} VND`).join(', ')}`,
@@ -499,6 +501,7 @@ export class RatesService {
       vat: taxResult.vat,
     };
     breakdown.grossAmount = taxResult.grossAmount;
+    breakdown.perNightRates = perNightRates;
 
     return {
       tenantId,
@@ -535,6 +538,94 @@ export class RatesService {
     } as CalculateRateDto);
 
     const nights = baseResult.nights || baseResult.units || 1;
+    const taxConfig = request.taxConfiguration ?? {
+      vatRate: (baseResult.breakdown?.taxBreakdown as any)?.vat?.rate ?? 8,
+      serviceChargeRate: (baseResult.breakdown?.taxBreakdown as any)?.serviceCharge?.rate ?? 0,
+    };
+
+    this.logger.log(`[calculateRateForPlans] checkIn=${request.checkIn} checkOut=${request.checkOut} nights=${nights}`);
+    this.logger.log(`[calculateRateForPlans] baseResult.calculatedRate=${baseResult.calculatedRate} (per-night avg net)`);
+    this.logger.log(`[calculateRateForPlans] breakdown=${JSON.stringify(baseResult.breakdown)}`);
+
+    // Build per-night details for breakdown
+    const perNightRatesFromBase: number[] = baseResult.breakdown?.perNightRates || [];
+    const checkInDate = new Date(request.checkIn);
+    const checkOutDate = new Date(request.checkOut);
+    const DAY_NAMES = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+    const fmt = (n: number) => n.toLocaleString('vi-VN') + 'đ';
+
+    const buildBreakdown = (perNightNetRates: number[], adjustments: { name: string; description: string; percentage: number; amount: number }[]): any => {
+      const currentDate = new Date(checkInDate);
+      const perNightDetails = [];
+      let nightIndex = 0;
+      while (currentDate < checkOutDate) {
+        const dayOfWeek = currentDate.getDay();
+        const netRate = perNightNetRates[nightIndex] ?? Number(baseResult.calculatedRate);
+        const taxResult = calculateTax(netRate, taxConfig);
+        perNightDetails.push({
+          date: currentDate.toISOString().split('T')[0],
+          dayOfWeek: DAY_NAMES[dayOfWeek],
+          dayType: (dayOfWeek === 0 || dayOfWeek === 5 || dayOfWeek === 6) ? 'Cuối tuần' : 'Ngày thường',
+          netRate,
+          grossRate: taxResult.grossAmount,
+        });
+        currentDate.setDate(currentDate.getDate() + 1);
+        nightIndex++;
+      }
+
+      const totalNet = perNightDetails.reduce((s, d) => s + d.netRate, 0);
+      const totalTaxResult = calculateTax(totalNet, taxConfig);
+
+      // Build human-readable summary
+      const weekendNights = perNightDetails.filter(d => d.dayType === 'Cuối tuần');
+      const weekdayNights = perNightDetails.filter(d => d.dayType === 'Ngày thường');
+      const parts: string[] = [];
+      if (weekendNights.length > 0) {
+        const avgWeekend = Math.round(weekendNights.reduce((s, d) => s + d.grossRate, 0) / weekendNights.length);
+        parts.push(`${weekendNights.length} đêm cuối tuần × ${fmt(avgWeekend)}`);
+      }
+      if (weekdayNights.length > 0) {
+        const avgWeekday = Math.round(weekdayNights.reduce((s, d) => s + d.grossRate, 0) / weekdayNights.length);
+        parts.push(`${weekdayNights.length} đêm thường × ${fmt(avgWeekday)}`);
+      }
+      const summary = parts.join(' + ') + ` = ${fmt(totalTaxResult.grossAmount)} (đã thuế)`;
+
+      this.logger.log(`[calculateRateForPlans] breakdown perNightDetails=${JSON.stringify(perNightDetails)}`);
+      this.logger.log(`[calculateRateForPlans] summary="${summary}"`);
+
+      return {
+        perNightDetails,
+        adjustments,
+        serviceChargeRate: taxConfig.serviceChargeRate,
+        serviceChargeAmount: totalTaxResult.serviceCharge.amount,
+        vatRate: taxConfig.vatRate,
+        vatAmount: totalTaxResult.vat.amount,
+        totalTax: totalTaxResult.totalTax,
+        totalNet,
+        totalGross: totalTaxResult.grossAmount,
+        summary,
+      };
+    };
+
+    // Collect base adjustments from breakdown
+    const baseAdjustments: { name: string; description: string; percentage: number; amount: number }[] = [];
+    const bd = baseResult.breakdown as any;
+    if (bd) {
+      if (bd.seasonalAdjustment && bd.seasonalAdjustment !== 0)
+        baseAdjustments.push({ name: 'Điều chỉnh theo mùa', description: 'Seasonal rate adjustment', percentage: 0, amount: bd.seasonalAdjustment * nights });
+      if (bd.occupancyAdjustment && bd.occupancyAdjustment !== 0)
+        baseAdjustments.push({ name: 'Điều chỉnh theo công suất', description: 'Occupancy-based adjustment', percentage: 0, amount: bd.occupancyAdjustment * nights });
+      if (bd.advanceBookingDiscount && bd.advanceBookingDiscount !== 0)
+        baseAdjustments.push({ name: 'Giảm giá đặt sớm', description: 'Advance booking discount', percentage: 0, amount: bd.advanceBookingDiscount * nights });
+      if (bd.lengthOfStayDiscount && bd.lengthOfStayDiscount !== 0)
+        baseAdjustments.push({ name: 'Giảm giá theo số đêm', description: 'Length of stay discount', percentage: 0, amount: bd.lengthOfStayDiscount * nights });
+      if (bd.lastMinuteDiscount && bd.lastMinuteDiscount !== 0)
+        baseAdjustments.push({ name: 'Giảm giá phút cuối', description: 'Last minute discount', percentage: 0, amount: bd.lastMinuteDiscount * nights });
+      if (bd.yieldAdjustment && bd.yieldAdjustment !== 0)
+        baseAdjustments.push({ name: 'Điều chỉnh yield', description: 'Yield management adjustment', percentage: 0, amount: bd.yieldAdjustment * nights });
+    }
+
+    const baseBreakdown = buildBreakdown(perNightRatesFromBase, baseAdjustments);
 
     // 2. Lookup tất cả rate plans
     const ratePlans = await this.ratePlanRepository.find({
@@ -543,38 +634,63 @@ export class RatesService {
 
     // 3. Apply derivation per plan (D7: percentage trước, amount sau)
     const plans = ratePlans.map(rp => {
-      // Start from per-night base rate
       let perNightRate = Number(baseResult.calculatedRate);
       let derivation = undefined;
+      const planAdjustments = [...baseAdjustments];
+
       if (rp.type === 'DERIVED' && rp.derivationValue != null) {
+        const derivationPct = Number(rp.derivationValue);
         if (rp.derivationType === 'PERCENTAGE') {
-          perNightRate = perNightRate * (1 + Number(rp.derivationValue) / 100);
+          const derivationAmount = Math.round(perNightRate * derivationPct / 100) * nights;
+          perNightRate = perNightRate * (1 + derivationPct / 100);
+          planAdjustments.push({
+            name: `Rate plan: ${rp.name}`,
+            description: `${derivationPct > 0 ? 'Tăng' : 'Giảm'} ${Math.abs(derivationPct)}% theo rate plan`,
+            percentage: derivationPct,
+            amount: derivationAmount,
+          });
         }
         if (rp.derivationType === 'AMOUNT') {
+          planAdjustments.push({
+            name: `Rate plan: ${rp.name}`,
+            description: `${Number(rp.derivationValue) > 0 ? 'Cộng thêm' : 'Trừ'} ${fmt(Math.abs(Number(rp.derivationValue)))} mỗi đêm`,
+            percentage: 0,
+            amount: Number(rp.derivationValue) * nights,
+          });
           perNightRate = perNightRate + Number(rp.derivationValue);
         }
         perNightRate = Math.round(perNightRate);
-        derivation = { type: rp.derivationType as 'PERCENTAGE' | 'AMOUNT', value: Number(rp.derivationValue) };
+        derivation = { type: rp.derivationType as 'PERCENTAGE' | 'AMOUNT', value: derivationPct };
       }
-      // finalRate = total for all nights
+
       const finalRate = Math.round(perNightRate * nights);
+
+      // Scale per-night rates by derivation ratio for breakdown
+      const derivationRatio = Number(baseResult.calculatedRate) > 0 ? perNightRate / Number(baseResult.calculatedRate) : 1;
+      const scaledPerNightRates = perNightRatesFromBase.length > 0
+        ? perNightRatesFromBase.map(r => Math.round(r * derivationRatio))
+        : [];
+
+      const planBreakdown = buildBreakdown(scaledPerNightRates, planAdjustments);
+
+      this.logger.log(`[calculateRateForPlans] plan=${rp.name} perNightRate=${perNightRate} finalRate=${finalRate} derivation=${JSON.stringify(derivation)}`);
+
       return {
         ratePlanId: rp.id,
         ratePlanName: rp.name,
         finalRate,
         perNightRate,
         derivation,
+        breakdown: planBreakdown,
       };
     });
 
     return {
       baseRate: Number(baseResult.calculatedRate),
       nights,
-      taxConfiguration: baseResult.breakdown?.taxBreakdown ? {
-        vatRate: (baseResult.breakdown.taxBreakdown as any).vat?.rate || 0,
-        serviceChargeRate: (baseResult.breakdown.taxBreakdown as any).serviceCharge?.rate || 0,
-      } : undefined,
+      taxConfiguration: taxConfig,
       plans,
+      baseBreakdown,
     };
   }
 
