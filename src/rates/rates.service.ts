@@ -919,13 +919,19 @@ export class RatesService {
 
     // Layer 1: Get foundation base rate from room_type_base_rates
     let foundationRate: number;
+    let useWeekdayWeekend = false;
+    let weekdayRate = 0;
+    let weekendRate = 0;
     try {
       const roomTypeBaseRate = await this.roomTypeBaseRatesService.findOne(tenantId, hotelId, roomTypeId);
       foundationRate = Number(roomTypeBaseRate.baseRate);
-      this.logger.log(`Foundation rate for room type ${roomTypeId}: ${foundationRate}`);
+      useWeekdayWeekend = roomTypeBaseRate.useWeekdayWeekend ?? false;
+      weekdayRate = Number(roomTypeBaseRate.weekdayRate) || foundationRate;
+      weekendRate = Number(roomTypeBaseRate.weekendRate) || foundationRate;
+      this.logger.log(`Foundation rate for room type ${roomTypeId}: ${foundationRate}, useWeekdayWeekend=${useWeekdayWeekend}`);
     } catch (error) {
       this.logger.warn(`No foundation rate found for room type ${roomTypeId}, using default`);
-      foundationRate = 100; // Default fallback
+      foundationRate = 100;
     }
 
     // Layer 2: Check for advanced pricing in rate_plan_pricing (date-specific overrides)
@@ -941,8 +947,26 @@ export class RatesService {
       order: { createdAt: 'DESC' },
     });
 
-    // If no advanced pricing found, return foundation rate
+    // If no advanced pricing found, use Layer 1 (with weekday/weekend if configured)
     if (!ratePlanPricing) {
+      if (useWeekdayWeekend) {
+        // Calculate per-night rates using weekday/weekend split
+        const perNightRates: number[] = [];
+        let totalRate = 0;
+        const currentDate = new Date(checkInDate);
+        while (currentDate < checkOutDate) {
+          const dayOfWeek = currentDate.getDay();
+          const dayRate = (dayOfWeek === 0 || dayOfWeek === 5 || dayOfWeek === 6)
+            ? weekendRate
+            : weekdayRate;
+          perNightRates.push(dayRate);
+          totalRate += dayRate;
+          currentDate.setDate(currentDate.getDate() + 1);
+        }
+        const averageRate = perNightRates.length > 0 ? totalRate / perNightRates.length : foundationRate;
+        this.logger.log(`Weekday/weekend pricing: avg=${averageRate}, nights=${perNightRates.length}`);
+        return { averageRate, perNightRates };
+      }
       this.logger.log(`No advanced pricing found, using foundation rate: ${foundationRate}`);
       return { averageRate: foundationRate, perNightRates: [] };
     }
