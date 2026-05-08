@@ -167,8 +167,8 @@ export class RatePlanService {
         qb.andWhere('(rp.account_ids IS NULL OR :accountId = ANY(rp.account_ids))', { accountId });
         // Exclude OTA plans from booking UI
         qb.andWhere('(rp.account_type IS NULL OR rp.account_type != :ota)', { ota: 'OTA' });
-      } else {
-        // Default: public plans only
+      } else if (!options?.accountType) {
+        // Default: public plans only (skip when accountType filter is active)
         qb.andWhere('rp.account_ids IS NULL');
         qb.andWhere('rp.account_type IS NULL');
       }
@@ -186,7 +186,7 @@ export class RatePlanService {
     }
 
     if (options?.accountType) {
-      qb.andWhere('rp.accountType = :accountType', { accountType: options.accountType });
+      qb.andWhere('rp.account_type = :accountType', { accountType: options.accountType });
     }
 
     // Validity date filter: hide expired rate plans
