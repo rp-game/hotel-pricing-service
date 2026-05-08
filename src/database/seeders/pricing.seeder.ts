@@ -92,6 +92,24 @@ export class PricingSeeder extends BaseSeeder {
         paymentType: 'PAY_NOW',
         isActive: true,
       },
+      {
+        id: '750e8400-e29b-41d4-a716-446655440010',
+        tenantId: grandChainId,
+        hotelId: '550e8400-e29b-41d4-a716-446655440010',
+        name: 'OTA BAR Rate',
+        type: 'BASE',
+        description: 'Best Available Rate for OTA channels',
+        cancellationPolicy: {
+          type: 'FREE_CANCELLATION',
+          deadlineHours: 48,
+          description: 'Free cancellation up to 48h before check-in',
+        },
+        mealPlan: 'ROOM_ONLY',
+        paymentType: 'PAY_AT_HOTEL',
+        accountType: 'OTA',
+        accountIds: ['Booking.com', 'Agoda', 'Traveloka'],
+        isActive: true,
+      },
     ];
 
     await this.ratePlanRepository.save(ratePlans as any[]);
@@ -1141,15 +1159,15 @@ export class PricingSeeder extends BaseSeeder {
 
     const grandChainId = '550e8400-e29b-41d4-a716-446655440001';
     const grandHotelHanoiId = '550e8400-e29b-41d4-a716-446655440010';
+    const otaRatePlanId = '750e8400-e29b-41d4-a716-446655440010'; // OTA BAR Rate
 
     const mappings: Partial<ChannelRateMapping>[] = [
       {
         id: '950e8400-e29b-41d4-a716-446655440201',
         tenantId: grandChainId,
         hotelId: grandHotelHanoiId,
-        channelProvider: 'STAAH',
+        ratePlanId: otaRatePlanId,
         channelName: 'Booking.com',
-        externalRateId: 'STAAH_BAR_BCOM',
         isActive: true,
         pricingConfig: {
           markupType: 'PERCENTAGE',
@@ -1161,9 +1179,8 @@ export class PricingSeeder extends BaseSeeder {
         id: '950e8400-e29b-41d4-a716-446655440202',
         tenantId: grandChainId,
         hotelId: grandHotelHanoiId,
-        channelProvider: 'STAAH',
+        ratePlanId: otaRatePlanId,
         channelName: 'Agoda',
-        externalRateId: 'STAAH_BAR_AGODA',
         isActive: true,
         pricingConfig: {
           markupType: 'PERCENTAGE',
@@ -1175,9 +1192,8 @@ export class PricingSeeder extends BaseSeeder {
         id: '950e8400-e29b-41d4-a716-446655440203',
         tenantId: grandChainId,
         hotelId: grandHotelHanoiId,
-        channelProvider: 'STAAH',
+        ratePlanId: otaRatePlanId,
         channelName: 'Traveloka',
-        externalRateId: 'STAAH_BAR_TRAVELOKA',
         isActive: true,
         pricingConfig: {
           markupType: 'PERCENTAGE',

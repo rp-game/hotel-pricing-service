@@ -76,6 +76,24 @@ export class BaseRateRepository {
   }
 
   /**
+   * Find base rate for a specific (ratePlanId, roomTypeId, date) — used by calculateForOTA.
+   * Disambiguates when multiple rate plans have different prices for the same room type.
+   */
+  async findByRatePlanAndDate(
+    ratePlanId: string,
+    roomTypeId: string,
+    date: Date,
+  ): Promise<RatePlanPricing> {
+    return this.repository.createQueryBuilder('baseRate')
+      .where('baseRate.ratePlanId = :ratePlanId', { ratePlanId })
+      .andWhere('baseRate.roomTypeId = :roomTypeId', { roomTypeId })
+      .andWhere('baseRate.isActive = :isActive', { isActive: true })
+      .andWhere('baseRate.startDate <= :date', { date })
+      .andWhere('baseRate.endDate >= :date', { date })
+      .getOne();
+  }
+
+  /**
    * Find base rates by hotel ID
    * @param hotelId Hotel ID
    * @param roomTypeId Optional room type ID filter

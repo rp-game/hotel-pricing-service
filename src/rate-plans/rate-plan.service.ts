@@ -3,12 +3,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ClientProxy } from '@nestjs/microservices';
 import { RatePlan } from '../database/entities/rate-plan.entity';
-import { ChannelRateMapping } from '../database/entities/channel-rate-mapping.entity';
 import { PricingAuditLog } from '../database/entities/pricing-audit-log.entity';
 import {
   CreateRatePlanRequest as CreateRatePlanDto,
   UpdateRatePlanDto,
-  CreateChannelMappingDto,
 } from '@hotel/contracts/pricing';
 import { SYSTEM_USER_ID, SYSTEM_USER_NAME } from '@hotel/contracts/audit';
 import { PricingAuditService } from '../common/pricing-audit.service';
@@ -20,8 +18,6 @@ export class RatePlanService {
   constructor(
     @InjectRepository(RatePlan)
     private readonly ratePlanRepository: Repository<RatePlan>,
-    @InjectRepository(ChannelRateMapping)
-    private readonly channelMappingRepository: Repository<ChannelRateMapping>,
     @InjectRepository(PricingAuditLog)
     private readonly auditLogRepository: Repository<PricingAuditLog>,
     @Inject('NATS_SERVICE')
@@ -398,86 +394,6 @@ export class RatePlanService {
   // ============================================================
   // Channel Mapping Methods
   // ============================================================
-
-  /**
-   * Add channel mapping to rate plan
-   */
-  async addChannelMapping(ratePlanId: string, dto: CreateChannelMappingDto): Promise<ChannelRateMapping> {
-    // Verify rate plan exists
-    const ratePlan = await this.findById(ratePlanId);
-
-    // Check for existing mapping
-    const existing = await this.channelMappingRepository.findOne({
-      where: {
-        hotelId: ratePlan.hotelId,
-        channelProvider: dto.channelProvider,
-        channelName: dto.channelName,
-      },
-    });
-
-    if (existing) {
-      throw new BadRequestException(
-        `Channel mapping already exists for hotel ${ratePlan.hotelId}/${dto.channelProvider}/${dto.channelName}`,
-      );
-    }
-
-    const mapping = this.channelMappingRepository.create({
-      tenantId: ratePlan.tenantId,
-      hotelId: ratePlan.hotelId,
-      channelProvider: dto.channelProvider,
-      channelName: dto.channelName,
-      externalRateId: dto.externalRateId,
-      isActive: true,
-    });
-
-    const saved = await this.channelMappingRepository.save(mapping);
-    this.logger.log(`Channel mapping created for rate plan ${ratePlanId}: ${dto.channelProvider}/${dto.channelName}`);
-
-    return saved;
-  }
-
-  /**
-   * Get all channel mappings for a hotel
-   */
-  async getChannelMappings(hotelId: string): Promise<ChannelRateMapping[]> {
-    return this.channelMappingRepository.find({
-      where: { hotelId },
-      order: { channelProvider: 'ASC', channelName: 'ASC' },
-    });
-  }
-
-  /**
-   * Get channel mapping by channel name for a hotel
-   */
-  async getChannelMappingByChannel(
-    hotelId: string,
-    channelProvider: string,
-    channelName: string,
-  ): Promise<ChannelRateMapping | null> {
-    return this.channelMappingRepository.findOne({
-      where: {
-        hotelId,
-        channelProvider,
-        channelName,
-      },
-    });
-  }
-
-  /**
-   * Remove channel mapping
-   */
-  async removeChannelMapping(mappingId: string): Promise<void> {
-    const mapping = await this.channelMappingRepository.findOne({
-      where: { id: mappingId },
-    });
-
-    if (!mapping) {
-      throw new NotFoundException(`Channel mapping ${mappingId} not found`);
-    }
-
-    await this.channelMappingRepository.remove(mapping);
-    this.logger.log(`Channel mapping removed: ${mappingId}`);
-  }
 
   /**
    * Find OTA rate plans for a hotel+channel combination

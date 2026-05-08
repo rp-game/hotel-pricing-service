@@ -3,14 +3,13 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ClientsModule, Transport } from '@nestjs/microservices';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { RatePlan } from '../database/entities/rate-plan.entity';
-import { ChannelRateMapping } from '../database/entities/channel-rate-mapping.entity';
 import { PricingAuditLog } from '../database/entities/pricing-audit-log.entity';
 import { RatePlanService } from './rate-plan.service';
 import { RatePlansNatsController } from './rate-plans-nats.controller';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([RatePlan, ChannelRateMapping, PricingAuditLog]),
+    TypeOrmModule.forFeature([RatePlan, PricingAuditLog]),
     ClientsModule.registerAsync([
       {
         name: 'NATS_SERVICE',

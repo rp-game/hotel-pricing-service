@@ -860,7 +860,7 @@ export class RatesService {
           
           // Pre-load channel rate mappings for markup (D2)
           const channelMappings = await this.ratePlanRepository.manager.getRepository('channel_rate_mappings').find({
-            where: { channelProvider: provider.providerType, isActive: true },
+            where: { hotelId, isActive: true },
           }) as any[];
           const mappingByRatePlan = new Map<string, any>();
           for (const m of channelMappings) {

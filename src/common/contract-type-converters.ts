@@ -3,7 +3,6 @@
  * Handles: Date → ISO string, field mapping, structure alignment
  */
 import { Rate } from '@hotel/contracts/pricing';
-import { ChannelRateMappingResponse } from '@hotel/contracts/pricing/nats';
 
 /**
  * Convert Date to ISO string format (YYYY-MM-DD)
@@ -75,9 +74,8 @@ export function mapChannelRateMappingToContract(entity: any) {
     id: entity.id,
     tenantId: entity.tenantId,
     hotelId: entity.hotelId,
-    channelProvider: entity.channelProvider,
+    ratePlanId: entity.ratePlanId,
     channelName: entity.channelName,
-    externalRateId: entity.externalRateId,
     isActive: entity.isActive,
     pricingConfig: entity.pricingConfig ? {
       markupType: entity.pricingConfig.markupType,
@@ -315,28 +313,6 @@ export function mapRatePlanPricingsToRates(entities: any[]): Rate[] {
   return entities.map(mapRatePlanPricingToRate);
 }
 
-/**
- * Map ChannelRateMapping entity (from rate-plans module) to contract ChannelRateMappingResponse
- * Note: entity has channelProvider+channelName; contract has channelId — uses channelProvider as channelId
- */
-export function mapChannelMappingToResponse(entity: any): ChannelRateMappingResponse {
-  return {
-    id: entity.id,
-    channelId: entity.channelProvider,
-    externalRatePlanId: entity.externalRateId,
-    isActive: entity.isActive,
-    createdAt: dateToISO8601(entity.createdAt),
-    updatedAt: dateToISO8601(entity.updatedAt),
-  };
-}
-
-/**
- * Map array of ChannelRateMapping entities to contract ChannelRateMappingResponse types
- */
-export function mapChannelMappingsToResponses(entities: any[]): ChannelRateMappingResponse[] {
-  if (!Array.isArray(entities)) return [];
-  return entities.map(mapChannelMappingToResponse);
-}
 
 /**
  * Interface for DateSpecificRate from service

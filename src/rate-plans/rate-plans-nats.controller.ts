@@ -6,7 +6,6 @@ import { RatePlanService } from './rate-plan.service';
 import { RatePlan } from '../database/entities/rate-plan.entity';
 import { NatsResponseHelper } from '../common/nats-response.helper';
 import { RatePlanMapper } from './mappers/rate-plan.mapper';
-import { mapChannelMappingToResponse, mapChannelMappingsToResponses } from '../common/contract-type-converters';
 import {
   DerivationTypeEnum,
   CreateRatePlanRequest,
@@ -20,13 +19,6 @@ import {
   ListRatePlansNatsResponse,
   CalculateRatePlanPriceRequest,
   CalculateRatePlanPriceNatsResponse,
-  GetChannelMappingsRequest,
-  GetChannelMappingsNatsResponse,
-  AddChannelMappingRequest,
-  AddChannelMappingNatsResponse,
-  CreateChannelMappingDto,
-  RemoveChannelMappingRequest,
-  RemoveChannelMappingNatsResponse,
   FindRatePlansByChannelRequest,
   FindRatePlansByChannelNatsResponse,
   DeleteRatePlanRequest,
@@ -169,77 +161,6 @@ export class RatePlansNatsController {
         message: {
           en: `Failed to calculate price: ${error.message}`,
           vi: `Không thể tính giá: ${error.message}`
-        },
-      };
-    }
-  }
-
-  @MessagePattern('pricing.rate-plan.get-channel-mappings')
-  async handleGetChannelMappings(@Payload() data: GetChannelMappingsRequest): Promise<GetChannelMappingsNatsResponse> {
-    try {
-      this.logger.log(`NATS: Getting channel mappings for rate plan: ${data.ratePlanId}`);
-      // Look up rate plan to get hotelId, then get hotel-level mappings
-      const ratePlan = await this.ratePlanService.findById(data.ratePlanId);
-      const mappings = await this.ratePlanService.getChannelMappings(ratePlan.hotelId);
-      return {
-        success: true,
-        data: {
-          data: mapChannelMappingsToResponses(mappings),
-        },
-      };
-    } catch (error) {
-      this.logger.error(`NATS: Error getting channel mappings: ${error.message}`, error.stack);
-      return {
-        success: false,
-        message: {
-          en: `Failed to get channel mappings: ${error.message}`,
-          vi: `Không thể lấy ánh xạ kênh: ${error.message}`
-        },
-      };
-    }
-  }
-
-  @MessagePattern('pricing.rate-plan.add-channel-mapping')
-  async handleAddChannelMapping(@Payload() data: AddChannelMappingRequest): Promise<AddChannelMappingNatsResponse> {
-    try {
-      this.logger.log(`NATS: Adding channel mapping to rate plan: ${data.ratePlanId}`);
-      const mapping = await this.ratePlanService.addChannelMapping(data.ratePlanId, data.dto);
-      return {
-        success: true,
-        data: {
-          data: mapChannelMappingToResponse(mapping),
-        },
-      };
-    } catch (error) {
-      this.logger.error(`NATS: Error adding channel mapping: ${error.message}`, error.stack);
-      return {
-        success: false,
-        message: {
-          en: `Failed to add channel mapping: ${error.message}`,
-          vi: `Không thể thêm ánh xạ kênh: ${error.message}`
-        },
-      };
-    }
-  }
-
-  @MessagePattern('pricing.rate-plan.remove-channel-mapping')
-  async handleRemoveChannelMapping(@Payload() data: RemoveChannelMappingRequest): Promise<RemoveChannelMappingNatsResponse> {
-    try {
-      this.logger.log(`NATS: Removing channel mapping: ${data.mappingId}`);
-      await this.ratePlanService.removeChannelMapping(data.mappingId);
-      return {
-        success: true,
-        data: {
-          message: 'Channel mapping removed successfully'
-        },
-      };
-    } catch (error) {
-      this.logger.error(`NATS: Error removing channel mapping: ${error.message}`, error.stack);
-      return {
-        success: false,
-        message: {
-          en: `Failed to remove channel mapping: ${error.message}`,
-          vi: `Không thể xóa ánh xạ kênh: ${error.message}`
         },
       };
     }

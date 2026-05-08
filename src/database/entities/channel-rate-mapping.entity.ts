@@ -5,20 +5,21 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   Index,
+  ManyToOne,
+  JoinColumn,
 } from 'typeorm';
+import { RatePlan } from './rate-plan.entity';
 
 /**
  * ChannelRateMapping Entity
  *
- * Hotel-level mapping: OTA channel → externalRateId in channel manager.
- * One mapping per (hotel, channelProvider, channelName).
+ * Rate-plan-level markup config for OTA channels.
+ * Key: (ratePlanId, channelName) — one markup per rate plan per OTA.
  *
- * OTA targeting is encoded in rate_plans.accountIds (accountType=OTA).
- * This table only tells us which STAAH rate ID to use for a given OTA per hotel.
+ * externalRateId is owned by channel-service CMSRateMapping (not duplicated here).
  */
 @Entity('channel_rate_mappings')
-@Index(['hotelId', 'channelProvider', 'channelName'], { unique: true })
-@Index(['channelProvider', 'channelName'])
+@Index(['ratePlanId', 'channelName'], { unique: true })
 export class ChannelRateMapping {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -29,14 +30,15 @@ export class ChannelRateMapping {
   @Column('uuid')
   hotelId: string;
 
-  @Column({ length: 50 })
-  channelProvider: string;
+  @Column('uuid')
+  ratePlanId: string;
+
+  @ManyToOne(() => RatePlan, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'rate_plan_id' })
+  ratePlan: RatePlan;
 
   @Column({ length: 100 })
   channelName: string;
-
-  @Column({ length: 100, nullable: true })
-  externalRateId?: string;
 
   @Column({ default: true })
   isActive: boolean;
