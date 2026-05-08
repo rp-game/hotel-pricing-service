@@ -4,8 +4,10 @@ import { ChannelPricingService } from './channel-pricing.service';
 import {
   GetChannelRateMappingRequest,
   GetChannelRateMappingNatsResponse,
-  GetChannelMappingsByRatePlanRequest,
-  GetChannelMappingsByRatePlanNatsResponse,
+  GetChannelMappingsByHotelRequest,
+  GetChannelMappingsByHotelNatsResponse,
+  GetOtaChannelsRequest,
+  GetOtaChannelsNatsResponse,
   UpdateChannelPricingConfigRequest,
   UpdateChannelPricingConfigNatsResponse,
   ClearChannelPricingConfigRequest,
@@ -23,10 +25,7 @@ export class ChannelPricingNatsController {
   @MessagePattern('pricing.channel-pricing.getMapping')
   async getMapping(@Payload() data: GetChannelRateMappingRequest): Promise<GetChannelRateMappingNatsResponse> {
     try {
-      this.logger.log(`NATS: Getting channel rate mapping ${data.id}`);
-
       const mapping = await this.service.getChannelRateMapping(data.id, data.tenantId);
-
       return NatsResponseHelper.success({ data: mapChannelRateMappingToContract(mapping) });
     } catch (error) {
       this.logger.error(`NATS: Error getting channel rate mapping: ${error.message}`);
@@ -34,16 +33,24 @@ export class ChannelPricingNatsController {
     }
   }
 
-  @MessagePattern('pricing.channel-pricing.getByRatePlan')
-  async getByRatePlan(@Payload() data: GetChannelMappingsByRatePlanRequest): Promise<GetChannelMappingsByRatePlanNatsResponse> {
+  @MessagePattern('pricing.channel-pricing.getByHotel')
+  async getByHotel(@Payload() data: GetChannelMappingsByHotelRequest): Promise<GetChannelMappingsByHotelNatsResponse> {
     try {
-      this.logger.log(`NATS: Getting channel mappings for rate plan ${data.ratePlanId}`);
-
-      const mappings = await this.service.getByRatePlan(data.ratePlanId, data.tenantId);
-
+      const mappings = await this.service.getByHotel(data.hotelId, data.tenantId, data.channelProvider);
       return NatsResponseHelper.success(mapChannelRateMappingsToContract(mappings));
     } catch (error) {
-      this.logger.error(`NATS: Error getting channel mappings: ${error.message}`);
+      this.logger.error(`NATS: Error getting channel mappings by hotel: ${error.message}`);
+      return NatsResponseHelper.fromError(error);
+    }
+  }
+
+  @MessagePattern('pricing.channel-pricing.getOtaChannels')
+  async getOtaChannels(@Payload() data: GetOtaChannelsRequest): Promise<GetOtaChannelsNatsResponse> {
+    try {
+      const channels = await this.service.getOtaChannels(data.hotelId, data.tenantId);
+      return NatsResponseHelper.success(channels);
+    } catch (error) {
+      this.logger.error(`NATS: Error getting OTA channels: ${error.message}`);
       return NatsResponseHelper.fromError(error);
     }
   }
@@ -53,10 +60,7 @@ export class ChannelPricingNatsController {
     @Payload() data: UpdateChannelPricingConfigRequest,
   ): Promise<UpdateChannelPricingConfigNatsResponse> {
     try {
-      this.logger.log(`NATS: Updating pricing config for channel mapping ${data.id}`);
-
       const mapping = await this.service.updatePricingConfig(data.id, data.tenantId, data, data.performedBy, data.performedByName);
-
       return NatsResponseHelper.success({
         data: mapChannelRateMappingToContract(mapping),
         message: 'Channel pricing configuration updated successfully',
@@ -70,10 +74,7 @@ export class ChannelPricingNatsController {
   @MessagePattern('pricing.channel-pricing.clearConfig')
   async clearConfig(@Payload() data: ClearChannelPricingConfigRequest): Promise<ClearChannelPricingConfigNatsResponse> {
     try {
-      this.logger.log(`NATS: Clearing pricing config for channel mapping ${data.id}`);
-
       const mapping = await this.service.clearPricingConfig(data.id, data.tenantId, data.performedBy, data.performedByName);
-
       return NatsResponseHelper.success({
         data: mapChannelRateMappingToContract(mapping),
         message: 'Channel pricing configuration cleared successfully',

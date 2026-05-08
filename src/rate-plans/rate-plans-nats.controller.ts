@@ -120,11 +120,10 @@ export class RatePlansNatsController {
     try {
       this.logger.log(`NATS: Listing rate plans for hotel: ${data.hotelId}`);
       const ratePlans = await this.ratePlanService.findByHotel(data.tenantId, data.hotelId, {
-        corporateAccountId: data.corporateAccountId,
+        accountId: data.accountId,
         includeAllCorporate: data.includeAllCorporate,
         checkInDate: data.checkInDate,
         checkOutDate: data.checkOutDate,
-        accountId: data.accountId,
         accountType: data.accountType,
         allotmentRatePlanIds: data.allotmentRatePlanIds,
       });
@@ -179,7 +178,9 @@ export class RatePlansNatsController {
   async handleGetChannelMappings(@Payload() data: GetChannelMappingsRequest): Promise<GetChannelMappingsNatsResponse> {
     try {
       this.logger.log(`NATS: Getting channel mappings for rate plan: ${data.ratePlanId}`);
-      const mappings = await this.ratePlanService.getChannelMappings(data.ratePlanId);
+      // Look up rate plan to get hotelId, then get hotel-level mappings
+      const ratePlan = await this.ratePlanService.findById(data.ratePlanId);
+      const mappings = await this.ratePlanService.getChannelMappings(ratePlan.hotelId);
       return {
         success: true,
         data: {
@@ -276,10 +277,13 @@ export class RatePlansNatsController {
   async handleDeactivateByCorporate(@Payload() data: { corporateAccountId: string }) {
     try {
       this.logger.log(`NATS: Deactivating rate plans for corporate account: ${data.corporateAccountId}`);
-      const result = await this.ratePlanRepository.update(
-        { corporateAccountId: data.corporateAccountId, isActive: true },
-        { isActive: false },
-      );
+      const result = await this.ratePlanRepository
+        .createQueryBuilder()
+        .update()
+        .set({ isActive: false })
+        .where(':accountId = ANY(account_ids)', { accountId: data.corporateAccountId })
+        .andWhere('is_active = true')
+        .execute();
       const deactivatedCount = result.affected || 0;
       this.logger.log(`Deactivated ${deactivatedCount} rate plans for corporate account ${data.corporateAccountId}`);
       return NatsResponseHelper.success({ deactivatedCount });

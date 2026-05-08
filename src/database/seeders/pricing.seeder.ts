@@ -1139,10 +1139,14 @@ export class PricingSeeder extends BaseSeeder {
       await this.clearTable('channel_rate_mappings');
     }
 
+    const grandChainId = '550e8400-e29b-41d4-a716-446655440001';
+    const grandHotelHanoiId = '550e8400-e29b-41d4-a716-446655440010';
+
     const mappings: Partial<ChannelRateMapping>[] = [
       {
         id: '950e8400-e29b-41d4-a716-446655440201',
-        ratePlanId: this.DEFAULT_RATE_PLAN_ID,
+        tenantId: grandChainId,
+        hotelId: grandHotelHanoiId,
         channelProvider: 'STAAH',
         channelName: 'Booking.com',
         externalRateId: 'STAAH_BAR_BCOM',
@@ -1155,7 +1159,8 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440202',
-        ratePlanId: this.DEFAULT_RATE_PLAN_ID,
+        tenantId: grandChainId,
+        hotelId: grandHotelHanoiId,
         channelProvider: 'STAAH',
         channelName: 'Agoda',
         externalRateId: 'STAAH_BAR_AGODA',
@@ -1168,7 +1173,8 @@ export class PricingSeeder extends BaseSeeder {
       },
       {
         id: '950e8400-e29b-41d4-a716-446655440203',
-        ratePlanId: this.DEFAULT_RATE_PLAN_ID,
+        tenantId: grandChainId,
+        hotelId: grandHotelHanoiId,
         channelProvider: 'STAAH',
         channelName: 'Traveloka',
         externalRateId: 'STAAH_BAR_TRAVELOKA',

@@ -8,7 +8,7 @@ RUN apk add --no-cache git
 
 RUN npm install
 
-RUN npm install https://github.com/rp-game/hotel_contracts.git#v0.1.656
+RUN npm install https://github.com/rp-game/hotel_contracts.git#v0.1.673
 
 COPY . .
 

@@ -2,7 +2,7 @@ import { Injectable, Logger, NotFoundException, BadRequestException } from '@nes
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ChannelRateMapping } from '../database/entities/channel-rate-mapping.entity';
-import { UpdateChannelPricingConfigDto, UpdateChannelPricingConfigRequest } from '@hotel/contracts/pricing';
+import { UpdateChannelPricingConfigDto } from '@hotel/contracts/pricing';
 import { PricingAuditService } from '../common/pricing-audit.service';
 
 @Injectable()
@@ -16,18 +16,42 @@ export class ChannelPricingService {
   ) {}
 
   async getChannelRateMapping(id: string, tenantId: string): Promise<ChannelRateMapping> {
-    const mapping = await this.channelRateMappingRepository
-      .createQueryBuilder('crm')
-      .leftJoinAndSelect('crm.ratePlan', 'rp')
-      .where('crm.id = :id', { id })
-      .andWhere('rp.tenantId = :tenantId', { tenantId })
-      .getOne();
+    const mapping = await this.channelRateMappingRepository.findOne({
+      where: { id, tenantId },
+    });
 
     if (!mapping) {
       throw new NotFoundException(`Channel rate mapping with ID ${id} not found`);
     }
 
     return mapping;
+  }
+
+  async getByHotel(hotelId: string, tenantId: string, channelProvider?: string): Promise<ChannelRateMapping[]> {
+    const where: any = { hotelId, tenantId };
+    if (channelProvider) where.channelProvider = channelProvider;
+    return this.channelRateMappingRepository.find({
+      where,
+      order: { channelProvider: 'ASC', channelName: 'ASC' },
+    });
+  }
+
+  async getExternalRateId(hotelId: string, channelName: string, channelProvider: string): Promise<string | null> {
+    const mapping = await this.channelRateMappingRepository.findOne({
+      where: { hotelId, channelName, channelProvider, isActive: true },
+    });
+    return mapping?.externalRateId ?? null;
+  }
+
+  async getOtaChannels(hotelId: string, tenantId: string): Promise<string[]> {
+    const rows = await this.channelRateMappingRepository
+      .createQueryBuilder('crm')
+      .select('DISTINCT crm.channel_name', 'channelName')
+      .where('crm.hotel_id = :hotelId', { hotelId })
+      .andWhere('crm.tenant_id = :tenantId', { tenantId })
+      .andWhere('crm.is_active = true')
+      .getRawMany();
+    return rows.map((r) => r.channelName);
   }
 
   async updatePricingConfig(
@@ -54,7 +78,7 @@ export class ChannelPricingService {
     const saved = await this.channelRateMappingRepository.save(mapping);
 
     await this.auditService.record({
-      tenantId, hotelId: mapping.ratePlan?.hotelId ?? tenantId,
+      tenantId, hotelId: mapping.hotelId,
       resourceType: 'channel_pricing',
       resourceId: id, resourceName: id,
       action: 'UPDATED', previousData: previous, newData: { ...saved.pricingConfig },
@@ -75,7 +99,7 @@ export class ChannelPricingService {
 
     await this.auditService.record({
       tenantId,
-      hotelId: mapping.ratePlan?.hotelId ?? tenantId,
+      hotelId: mapping.hotelId,
       resourceType: 'channel_pricing',
       resourceId: id,
       resourceName: mapping.channelName ?? id,
@@ -87,14 +111,5 @@ export class ChannelPricingService {
     });
 
     return saved;
-  }
-
-  async getByRatePlan(ratePlanId: string, tenantId: string): Promise<ChannelRateMapping[]> {
-    return this.channelRateMappingRepository
-      .createQueryBuilder('crm')
-      .leftJoinAndSelect('crm.ratePlan', 'rp')
-      .where('crm.ratePlanId = :ratePlanId', { ratePlanId })
-      .andWhere('rp.tenantId = :tenantId', { tenantId })
-      .getMany();
   }
 }

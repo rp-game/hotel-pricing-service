@@ -75,7 +75,6 @@ export function mapChannelRateMappingToContract(entity: any) {
     id: entity.id,
     tenantId: entity.tenantId,
     hotelId: entity.hotelId,
-    ratePlanId: entity.ratePlanId,
     channelProvider: entity.channelProvider,
     channelName: entity.channelName,
     externalRateId: entity.externalRateId,
@@ -323,7 +322,6 @@ export function mapRatePlanPricingsToRates(entities: any[]): Rate[] {
 export function mapChannelMappingToResponse(entity: any): ChannelRateMappingResponse {
   return {
     id: entity.id,
-    ratePlanId: entity.ratePlanId,
     channelId: entity.channelProvider,
     externalRatePlanId: entity.externalRateId,
     isActive: entity.isActive,

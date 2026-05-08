@@ -3,13 +3,11 @@ import {
   PrimaryGeneratedColumn,
   Column,
   ManyToOne,
-  OneToMany,
   JoinColumn,
   CreateDateColumn,
   UpdateDateColumn,
   Index,
 } from 'typeorm';
-import { ChannelRateMapping } from './channel-rate-mapping.entity';
 
 /**
  * RatePlan Entity
@@ -114,20 +112,16 @@ export class RatePlan {
   @Column({ type: 'int', nullable: true })
   depositPercent: number | null;
 
-  @Column('uuid', { nullable: true })
-  @Index('idx_rate_plans_corporate_account')
-  corporateAccountId: string | null;
+  @Column('text', { array: true, nullable: true })
+  @Index('idx_rate_plans_account_ids', { synchronize: false })
+  accountIds: string[] | null;
 
-  @Column({ type: 'varchar', length: 200, nullable: true })
-  corporateAccountName: string | null;
-
-  @Column('uuid', { nullable: true })
-  @Index('idx_rate_plans_account_id')
-  accountId: string | null;
+  @Column('text', { array: true, nullable: true })
+  accountNames: string[] | null;
 
   @Column({ type: 'varchar', length: 50, nullable: true })
   @Index('idx_rate_plans_account_type')
-  accountType: 'CORPORATE' | 'TRAVEL_AGENT' | 'GOVERNMENT' | null;
+  accountType: 'CORPORATE' | 'TRAVEL_AGENT' | 'GOVERNMENT' | 'OTA' | null;
 
   @Column({ type: 'date', nullable: true })
   validFrom: string | null;
@@ -148,10 +142,6 @@ export class RatePlan {
   @ManyToOne(() => RatePlan, { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'parent_rate_plan_id' })
   parentRatePlan?: RatePlan;
-
-  // Channel mappings for this rate plan
-  @OneToMany(() => ChannelRateMapping, (mapping) => mapping.ratePlan)
-  channelMappings?: ChannelRateMapping[];
 
   @CreateDateColumn()
   createdAt: Date;
