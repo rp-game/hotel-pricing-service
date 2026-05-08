@@ -172,9 +172,9 @@ export class RatePlanService {
         // Exclude OTA plans from booking UI
         qb.andWhere('(rp.account_type IS NULL OR rp.account_type != :ota)', { ota: 'OTA' });
       } else {
-        // Default: public plans only (no account_ids set)
+        // Default: public plans only
         qb.andWhere('rp.account_ids IS NULL');
-        qb.andWhere('(rp.account_type IS NULL OR rp.account_type != :ota)', { ota: 'OTA' });
+        qb.andWhere('rp.account_type IS NULL');
       }
     }
     // else: includeAllCorporate=true (no accountId) → no filter, return everything (admin view)
