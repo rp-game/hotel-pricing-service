@@ -144,6 +144,7 @@ export class ChannelPricingService {
       });
 
       const flatBase = baseRateRow ? Number(baseRateRow.baseRate) : 0;
+      this.logger.debug(`[calculateForOta] Layer1 baseRateRow=${baseRateRow ? `id=${baseRateRow.id} baseRate=${baseRateRow.baseRate}` : 'NOT_FOUND'} flatBase=${flatBase} tenantId=${tenantId} hotelId=${hotelId} roomTypeId=${roomTypeId}`);
       const perNightPrices: Record<string, number> = {};
       const current = new Date(fromDate);
       while (current <= toDate) {
