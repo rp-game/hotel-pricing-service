@@ -1,40 +1,129 @@
-import { Inject, Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom, timeout } from 'rxjs';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { ChannelRateMapping } from '../database/entities/channel-rate-mapping.entity';
 import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
 import { RatePlan } from '../database/entities/rate-plan.entity';
 import { RoomTypeBaseRate } from '../database/entities/room-type-base-rate.entity';
-import { UpdateChannelPricingConfigDto, calculateTax, DEFAULT_TAX_CONFIG, TaxConfig } from '@hotel/contracts/pricing';
-import { PricingAuditService } from '../common/pricing-audit.service';
+import { calculateTax, DEFAULT_TAX_CONFIG, TaxConfig } from '@hotel/contracts/pricing';
+import type {
+  CalculateForOtaResponse,
+  CalculateForOtaBatchRequest,
+  CalculateForOtaBatchItemResult,
+} from '@hotel/contracts/pricing';
+import type { ChannelDistribution, ChannelPricingConfig } from '@hotel/contracts/channel';
 import { BaseRateRepository } from '../database/repositories/base-rate.repository';
+
+interface CacheEntry {
+  value: ChannelPricingConfig | null;
+  expiresAt: number;
+}
+
+const MARKUP_CACHE_TTL_MS = 60_000;
 
 @Injectable()
 export class ChannelPricingService {
   private readonly logger = new Logger(ChannelPricingService.name);
+  private readonly markupCache = new Map<string, CacheEntry>();
+  private readonly taxCache = new Map<string, { value: TaxConfig; expiresAt: number }>();
 
   constructor(
-    @InjectRepository(ChannelRateMapping)
-    private readonly channelRateMappingRepository: Repository<ChannelRateMapping>,
     @InjectRepository(RatePlan)
     private readonly ratePlanRepository: Repository<RatePlan>,
     @InjectRepository(RoomTypeBaseRate)
     private readonly roomTypeBaseRateRepository: Repository<RoomTypeBaseRate>,
     private readonly baseRateRepo: BaseRateRepository,
-    private readonly auditService: PricingAuditService,
     @Inject('INVENTORY_SERVICE') private readonly inventoryClient: ClientProxy,
+    @Inject('CHANNEL_SERVICE') private readonly channelClient: ClientProxy,
   ) {}
 
+  invalidateMarkupCache(ratePlanId: string, channelName: string) {
+    const key = this.markupKey(ratePlanId, channelName);
+    this.markupCache.delete(key);
+    this.logger.debug(`[invalidateMarkupCache] cleared key=${key}`);
+  }
+
+  private markupKey(ratePlanId: string, channelName: string): string {
+    return `${ratePlanId}:${channelName}`;
+  }
+
+  private async fetchMarkup(
+    ratePlanId: string,
+    channelName: string,
+    tenantId: string,
+    options: { failOnError?: boolean } = {},
+  ): Promise<ChannelPricingConfig | null> {
+    const key = this.markupKey(ratePlanId, channelName);
+    const cached = this.markupCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.value;
+    }
+
+    try {
+      const res: any = await firstValueFrom(
+        this.channelClient
+          .send('channel.distribution.getByRatePlan', { ratePlanId, tenantId, channelName })
+          .pipe(timeout(3000)),
+      );
+      const list: ChannelDistribution[] = res?.data ?? [];
+      const match = list.find((d) => d.channelName === channelName && d.isActive !== false);
+      const value = match?.pricingConfig ?? null;
+      this.markupCache.set(key, { value, expiresAt: Date.now() + MARKUP_CACHE_TTL_MS });
+      return value;
+    } catch (err: any) {
+      this.logger.error(
+        `[fetchMarkup] NATS getByRatePlan failed for ${key}: ${err?.message ?? err}`,
+      );
+      if (options.failOnError) throw err;
+      return null;
+    }
+  }
+
+  /**
+   * Pre-warm markup cache for a hotel via single NATS call.
+   * Used by batch path to amortize round-trips.
+   */
+  async preWarmMarkupCache(
+    hotelId: string,
+    tenantId: string,
+    options: { failOnError?: boolean } = {},
+  ): Promise<ChannelDistribution[]> {
+    try {
+      const res: any = await firstValueFrom(
+        this.channelClient
+          .send('channel.distribution.listByHotel', { hotelId, tenantId, isActive: true })
+          .pipe(timeout(5000)),
+      );
+      const items: ChannelDistribution[] = res?.data ?? [];
+      const now = Date.now();
+      for (const d of items) {
+        this.markupCache.set(this.markupKey(d.ratePlanId, d.channelName), {
+          value: d.pricingConfig ?? null,
+          expiresAt: now + MARKUP_CACHE_TTL_MS,
+        });
+      }
+      this.logger.debug(`[preWarmMarkupCache] hotel=${hotelId} cached ${items.length} markups`);
+      return items;
+    } catch (err: any) {
+      this.logger.error(`[preWarmMarkupCache] failed for hotel=${hotelId}: ${err?.message ?? err}`);
+      if (options.failOnError) throw err;
+      return [];
+    }
+  }
+
   private async getHotelTaxConfig(hotelId: string): Promise<TaxConfig> {
+    const cached = this.taxCache.get(hotelId);
+    if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+    let value: TaxConfig = { ...DEFAULT_TAX_CONFIG };
     try {
       const response: any = await firstValueFrom(
         this.inventoryClient.send('hotels.findOne', { id: hotelId }).pipe(timeout(3000)),
       );
       const raw = response?.data?.operationSettings?.taxConfiguration;
       if (raw) {
-        return {
+        value = {
           vatRate: typeof raw.vatRate === 'number' ? raw.vatRate : DEFAULT_TAX_CONFIG.vatRate,
           serviceChargeRate:
             typeof raw.serviceChargeRate === 'number'
@@ -43,81 +132,12 @@ export class ChannelPricingService {
         };
       }
     } catch (err) {
-      this.logger.warn(`[calculateForOta] Failed to fetch tax config for hotel ${hotelId}: ${(err as Error).message}, using defaults`);
+      this.logger.warn(
+        `[calculateForOta] Failed to fetch tax config for hotel ${hotelId}: ${(err as Error).message}, using defaults`,
+      );
     }
-    return { ...DEFAULT_TAX_CONFIG };
-  }
-
-  async getChannelRateMapping(id: string, tenantId: string): Promise<ChannelRateMapping> {
-    const mapping = await this.channelRateMappingRepository.findOne({
-      where: { id, tenantId },
-    });
-
-    if (!mapping) {
-      throw new NotFoundException(`Channel rate mapping with ID ${id} not found`);
-    }
-
-    return mapping;
-  }
-
-  async getByRatePlan(ratePlanId: string, tenantId: string, channelName?: string): Promise<ChannelRateMapping[]> {
-    const where: any = { ratePlanId, tenantId };
-    if (channelName) where.channelName = channelName;
-    return this.channelRateMappingRepository.find({
-      where,
-      order: { channelName: 'ASC' },
-    });
-  }
-
-  async upsertMarkup(
-    ratePlanId: string,
-    channelName: string,
-    tenantId: string,
-    hotelId: string,
-    pricingConfig?: UpdateChannelPricingConfigDto,
-  ): Promise<ChannelRateMapping> {
-    let mapping = await this.channelRateMappingRepository.findOne({
-      where: { ratePlanId, channelName, tenantId },
-    });
-
-    if (mapping) {
-      const previous = { ...mapping.pricingConfig };
-      mapping.pricingConfig = pricingConfig ? { ...mapping.pricingConfig, ...pricingConfig } : mapping.pricingConfig;
-      const saved = await this.channelRateMappingRepository.save(mapping);
-      await this.auditService.record({
-        tenantId, hotelId,
-        resourceType: 'channel_pricing',
-        resourceId: saved.id, resourceName: `${ratePlanId}:${channelName}`,
-        action: 'UPDATED', previousData: previous, newData: { ...saved.pricingConfig },
-      });
-      return saved;
-    }
-
-    const newMapping = this.channelRateMappingRepository.create({
-      ratePlanId, channelName, tenantId, hotelId,
-      isActive: true,
-      pricingConfig: pricingConfig ?? null,
-    });
-
-    const saved = await this.channelRateMappingRepository.save(newMapping);
-    await this.auditService.record({
-      tenantId, hotelId,
-      resourceType: 'channel_pricing',
-      resourceId: saved.id, resourceName: `${ratePlanId}:${channelName}`,
-      action: 'CREATED', previousData: null, newData: { ...saved.pricingConfig },
-    });
-    return saved;
-  }
-
-  async deleteMarkup(id: string, tenantId: string): Promise<void> {
-    const mapping = await this.getChannelRateMapping(id, tenantId);
-    await this.channelRateMappingRepository.remove(mapping);
-    await this.auditService.record({
-      tenantId, hotelId: mapping.hotelId,
-      resourceType: 'channel_pricing',
-      resourceId: id, resourceName: `${mapping.ratePlanId}:${mapping.channelName}`,
-      action: 'DELETED', previousData: { ...mapping.pricingConfig }, newData: null,
-    });
+    this.taxCache.set(hotelId, { value, expiresAt: Date.now() + MARKUP_CACHE_TTL_MS });
+    return value;
   }
 
   async calculateForOta(
@@ -128,16 +148,19 @@ export class ChannelPricingService {
     tenantId: string,
     checkInDate?: string,
     checkOutDate?: string,
-  ): Promise<{ basePrice: number; markup: number; finalPrice: number; markupApplied: { type: 'PERCENTAGE' | 'FIXED'; value: number } | null; perNightPrices?: Record<string, number> }> {
+    options: { failOnMissingMarkup?: boolean } = {},
+  ): Promise<CalculateForOtaResponse> {
     const fromDate = checkInDate ? new Date(checkInDate) : new Date();
     const toDate = checkOutDate ? new Date(checkOutDate) : fromDate;
 
-    const markupMapping = await this.channelRateMappingRepository.findOne({
-      where: { ratePlanId, channelName, tenantId, isActive: true },
+    const config = await this.fetchMarkup(ratePlanId, channelName, tenantId, {
+      failOnError: !!options.failOnMissingMarkup,
     });
 
-    const config = markupMapping?.pricingConfig;
     const hasMarkup = config?.markupType != null && config?.markupValue != null;
+    if (!hasMarkup && options.failOnMissingMarkup) {
+      throw new Error(`Missing markup for ratePlan=${ratePlanId} channel=${channelName}`);
+    }
 
     const taxConfig = await this.getHotelTaxConfig(hotelId);
     const applyTax = (price: number): number =>
@@ -145,41 +168,46 @@ export class ChannelPricingService {
 
     const applyMarkup = (price: number): number => {
       if (!hasMarkup) return price;
-      let markup = config.markupType === 'PERCENTAGE'
-        ? Math.round(price * config.markupValue / 100)
-        : config.markupValue;
+      const markup =
+        config!.markupType === 'PERCENTAGE'
+          ? Math.round((price * (config!.markupValue ?? 0)) / 100)
+          : (config!.markupValue ?? 0);
       let final = price + markup;
-      if (config.minRate != null && final < config.minRate) final = config.minRate;
-      if (config.maxRate != null && final > config.maxRate) final = config.maxRate;
+      if (config!.minRate != null && final < config!.minRate) final = config!.minRate;
+      if (config!.maxRate != null && final > config!.maxRate) final = config!.maxRate;
       return final;
     };
 
     const applyMarkupAndTax = (price: number): number => applyTax(applyMarkup(price));
 
-    let pricingRows = await this.baseRateRepo.findByRatePlanAndDateRange(ratePlanId, roomTypeId, fromDate, toDate);
+    let pricingRows = await this.baseRateRepo.findByRatePlanAndDateRange(
+      ratePlanId,
+      roomTypeId,
+      fromDate,
+      toDate,
+    );
 
     if (pricingRows.length === 0) {
       const ratePlan = await this.ratePlanRepository.findOne({ where: { id: ratePlanId } });
       if (ratePlan?.parentRatePlanId) {
-        this.logger.debug(`[calculateForOta] No rows for ${ratePlanId}, falling back to parent ${ratePlan.parentRatePlanId}`);
-        pricingRows = await this.baseRateRepo.findByRatePlanAndDateRange(ratePlan.parentRatePlanId, roomTypeId, fromDate, toDate);
+        pricingRows = await this.baseRateRepo.findByRatePlanAndDateRange(
+          ratePlan.parentRatePlanId,
+          roomTypeId,
+          fromDate,
+          toDate,
+        );
       }
     }
 
-    // Final fallback: use room_type_base_rates (Layer 1) as a flat price for all nights
     if (pricingRows.length === 0) {
-      this.logger.debug(`[calculateForOta] No rate_plan_pricing rows — falling back to room_type_base_rates for room=${roomTypeId}`);
       const baseRateRow = await this.roomTypeBaseRateRepository.findOne({
         where: { tenantId, hotelId, roomTypeId, isActive: true },
       });
-
       const flatBase = baseRateRow ? Number(baseRateRow.baseRate) : 0;
-      this.logger.debug(`[calculateForOta] Layer1 baseRateRow=${baseRateRow ? `id=${baseRateRow.id} baseRate=${baseRateRow.baseRate}` : 'NOT_FOUND'} flatBase=${flatBase} tenantId=${tenantId} hotelId=${hotelId} roomTypeId=${roomTypeId}`);
       const perNightPrices: Record<string, number> = {};
       const current = new Date(fromDate);
       while (current <= toDate) {
-        const dayStr = current.toISOString().slice(0, 10);
-        perNightPrices[dayStr] = applyMarkupAndTax(flatBase);
+        perNightPrices[current.toISOString().slice(0, 10)] = applyMarkupAndTax(flatBase);
         current.setDate(current.getDate() + 1);
       }
       const checkInStr = fromDate.toISOString().slice(0, 10);
@@ -189,118 +217,93 @@ export class ChannelPricingService {
         basePrice: flatBase,
         markup,
         finalPrice,
-        markupApplied: hasMarkup ? { type: config.markupType, value: config.markupValue } : null,
+        markupApplied: hasMarkup ? { type: config!.markupType!, value: config!.markupValue! } : null,
         perNightPrices,
       };
     }
 
     const perNightPrices: Record<string, number> = {};
     const current = new Date(fromDate);
-
     while (current <= toDate) {
       const dayStr = current.toISOString().slice(0, 10);
-      const row = pricingRows.find(r => new Date(r.startDate) <= current && new Date(r.endDate) >= current);
-
-      if (!row) {
-        this.logger.warn(`[calculateForOta] No pricing row covers ${dayStr} for ratePlan=${ratePlanId} room=${roomTypeId}`);
-      } else {
-        const dayBase = this.getDayPrice(row, current);
-        perNightPrices[dayStr] = applyMarkupAndTax(dayBase);
+      const row = pricingRows.find(
+        (r) => new Date(r.startDate) <= current && new Date(r.endDate) >= current,
+      );
+      if (row) {
+        perNightPrices[dayStr] = applyMarkupAndTax(this.getDayPrice(row, current));
       }
-
       current.setDate(current.getDate() + 1);
     }
 
-    // For single-date or backward-compat: use checkInDate price as finalPrice
     const checkInStr = fromDate.toISOString().slice(0, 10);
-    const checkInRow = pricingRows.find(r => new Date(r.startDate) <= fromDate && new Date(r.endDate) >= fromDate);
+    const checkInRow = pricingRows.find(
+      (r) => new Date(r.startDate) <= fromDate && new Date(r.endDate) >= fromDate,
+    );
     const basePrice = checkInRow ? this.getDayPrice(checkInRow, fromDate) : 0;
-
-    let markup = 0;
-    let finalPrice = basePrice;
-    if (hasMarkup && basePrice > 0) {
-      if (config.markupType === 'PERCENTAGE') {
-        markup = Math.round(basePrice * config.markupValue / 100);
-      } else {
-        markup = config.markupValue;
-      }
-      finalPrice = basePrice + markup;
-      if (config.minRate != null && finalPrice < config.minRate) finalPrice = config.minRate;
-      if (config.maxRate != null && finalPrice > config.maxRate) finalPrice = config.maxRate;
-    }
-    finalPrice = applyTax(finalPrice);
+    const markup = applyMarkup(basePrice) - basePrice;
+    const finalPrice = perNightPrices[checkInStr] ?? applyMarkupAndTax(basePrice);
 
     return {
       basePrice,
       markup,
-      finalPrice: perNightPrices[checkInStr] ?? finalPrice,
-      markupApplied: hasMarkup ? { type: config.markupType, value: config.markupValue } : null,
+      finalPrice,
+      markupApplied: hasMarkup ? { type: config!.markupType!, value: config!.markupValue! } : null,
       perNightPrices,
     };
   }
 
-  private getDayPrice(row: RatePlanPricing, date: Date): number {
-    const dayMap = ['sundayPrice', 'mondayPrice', 'tuesdayPrice', 'wednesdayPrice', 'thursdayPrice', 'fridayPrice', 'saturdayPrice'];
-    const dayPrice = row[dayMap[date.getDay()]];
-    return (dayPrice != null && dayPrice > 0) ? dayPrice : row.basePrice;
-  }
+  async calculateForOtaBatch(
+    req: CalculateForOtaBatchRequest,
+  ): Promise<CalculateForOtaBatchItemResult[]> {
+    const failOnMissing = !!req.failOnMissingMarkup;
+    await this.preWarmMarkupCache(req.hotelId, req.tenantId, { failOnError: failOnMissing });
 
-  async updatePricingConfig(
-    id: string,
-    tenantId: string,
-    dto: UpdateChannelPricingConfigDto,
-    performedBy?: string,
-    performedByName?: string,
-  ): Promise<ChannelRateMapping> {
-    this.logger.log(`Updating pricing config for channel rate mapping ${id}`);
-
-    const mapping = await this.getChannelRateMapping(id, tenantId);
-    const previous = { ...mapping.pricingConfig };
-
-    if (dto.minRate && dto.maxRate && dto.minRate > dto.maxRate) {
-      throw new BadRequestException('minRate cannot be greater than maxRate');
+    const results: CalculateForOtaBatchItemResult[] = [];
+    for (const item of req.items) {
+      try {
+        const calc = await this.calculateForOta(
+          item.ratePlanId,
+          item.roomTypeId,
+          req.hotelId,
+          item.channelName,
+          req.tenantId,
+          item.checkInDate,
+          item.checkOutDate,
+          { failOnMissingMarkup: failOnMissing },
+        );
+        results.push({
+          ratePlanId: item.ratePlanId,
+          channelName: item.channelName,
+          roomTypeId: item.roomTypeId,
+          ...calc,
+        });
+      } catch (err: any) {
+        results.push({
+          ratePlanId: item.ratePlanId,
+          channelName: item.channelName,
+          roomTypeId: item.roomTypeId,
+          basePrice: 0,
+          markup: 0,
+          finalPrice: 0,
+          markupApplied: null,
+          error: err?.message ?? String(err),
+        });
+      }
     }
-
-    mapping.pricingConfig = {
-      ...mapping.pricingConfig,
-      ...dto,
-    };
-
-    const saved = await this.channelRateMappingRepository.save(mapping);
-
-    await this.auditService.record({
-      tenantId, hotelId: mapping.hotelId,
-      resourceType: 'channel_pricing',
-      resourceId: id, resourceName: id,
-      action: 'UPDATED', previousData: previous, newData: { ...saved.pricingConfig },
-      performedBy, performedByName,
-    });
-
-    return saved;
+    return results;
   }
 
-  async clearPricingConfig(id: string, tenantId: string, performedBy?: string, performedByName?: string): Promise<ChannelRateMapping> {
-    this.logger.log(`Clearing pricing config for channel rate mapping ${id}`);
-
-    const mapping = await this.getChannelRateMapping(id, tenantId);
-    const previousData = { pricingConfig: mapping.pricingConfig };
-    mapping.pricingConfig = null;
-
-    const saved = await this.channelRateMappingRepository.save(mapping);
-
-    await this.auditService.record({
-      tenantId,
-      hotelId: mapping.hotelId,
-      resourceType: 'channel_pricing',
-      resourceId: id,
-      resourceName: mapping.channelName ?? id,
-      action: 'UPDATED',
-      previousData,
-      newData: { pricingConfig: null },
-      performedBy,
-      performedByName,
-    });
-
-    return saved;
+  private getDayPrice(row: RatePlanPricing, date: Date): number {
+    const dayMap = [
+      'sundayPrice',
+      'mondayPrice',
+      'tuesdayPrice',
+      'wednesdayPrice',
+      'thursdayPrice',
+      'fridayPrice',
+      'saturdayPrice',
+    ];
+    const dayPrice = (row as any)[dayMap[date.getDay()]];
+    return dayPrice != null && dayPrice > 0 ? dayPrice : row.basePrice;
   }
 }

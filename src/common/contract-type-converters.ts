@@ -63,41 +63,6 @@ export function convertArrayDatesToISO<T extends Record<string, any>>(
 }
 
 /**
- * Map channel pricing entity to contract type
- * Preserves nested pricingConfig structure from entity
- * Matches ChannelRateMapping class in contracts
- */
-export function mapChannelRateMappingToContract(entity: any) {
-  if (!entity) return null;
-
-  return {
-    id: entity.id,
-    tenantId: entity.tenantId,
-    hotelId: entity.hotelId,
-    ratePlanId: entity.ratePlanId,
-    channelName: entity.channelName,
-    isActive: entity.isActive,
-    pricingConfig: entity.pricingConfig ? {
-      markupType: entity.pricingConfig.markupType,
-      markupValue: entity.pricingConfig.markupValue,
-      minRate: entity.pricingConfig.minRate,
-      maxRate: entity.pricingConfig.maxRate,
-      commissionIncluded: entity.pricingConfig.commissionIncluded,
-    } : null,
-    createdAt: dateToISO8601(entity.createdAt),
-    updatedAt: dateToISO8601(entity.updatedAt),
-  };
-}
-
-/**
- * Map array of channel pricing entities to contract type
- */
-export function mapChannelRateMappingsToContract(entities: any[]): any[] {
-  if (!Array.isArray(entities)) return [];
-  return entities.map(mapChannelRateMappingToContract).filter((item) => item !== null);
-}
-
-/**
  * Map date-specific-rate entity to contract type
  * Converts Date fields to ISO strings
  */

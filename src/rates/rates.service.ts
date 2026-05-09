@@ -858,12 +858,15 @@ export class RatesService {
             ratesByRoom.get(rate.roomTypeId).push(rate);
           }
           
-          // Pre-load channel rate mappings for markup (D2)
-          const channelMappings = await this.ratePlanRepository.manager.getRepository('channel_rate_mappings').find({
-            where: { hotelId, isActive: true },
-          }) as any[];
+          // Pre-load channel distribution for markup (via NATS to channel-service)
+          const distRes: any = await this.callChannelServiceNats('channel.distribution.listByHotel', {
+            tenantId: provider.tenantId,
+            hotelId,
+            isActive: true,
+          }).catch(() => null);
+          const distList: any[] = distRes?.data ?? [];
           const mappingByRatePlan = new Map<string, any>();
-          for (const m of channelMappings) {
+          for (const m of distList) {
             mappingByRatePlan.set(m.ratePlanId, m);
           }
 
@@ -875,7 +878,7 @@ export class RatesService {
               // Extract restrictions from JSONB fields
               const lengthOfStayRules = rate.lengthOfStayRules || {};
 
-              // Apply channel markup from ChannelRateMapping (D2)
+              // Apply channel markup from ChannelDistribution (D2)
               let effectiveRate = Number(rate.basePrice);
               const mapping = mappingByRatePlan.get(rate.ratePlanId);
               if (mapping?.pricingConfig?.markupType) {

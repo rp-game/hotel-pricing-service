@@ -7,7 +7,6 @@ import { RatePlan } from '../entities/rate-plan.entity';
 import { RatePlanPricing } from '../entities/rate-plan-pricing.entity';
 import { SeasonalRate } from '../entities/seasonal-rate.entity';
 import { Promotion } from '../entities/promotion.entity';
-import { ChannelRateMapping } from '../entities/channel-rate-mapping.entity';
 import { RateAdjustmentType } from '../../common/enums/rate-adjustment-type.enum';
 
 @Injectable()
@@ -24,8 +23,6 @@ export class PricingSeeder extends BaseSeeder {
     private readonly seasonalRateRepository: Repository<SeasonalRate>,
     @InjectRepository(Promotion)
     private readonly promotionRepository: Repository<Promotion>,
-    @InjectRepository(ChannelRateMapping)
-    private readonly channelRateMappingRepository: Repository<ChannelRateMapping>,
   ) {
     super(dataSource);
   }
@@ -36,7 +33,6 @@ export class PricingSeeder extends BaseSeeder {
     await this.seedBaseRates(options);
     await this.seedSeasonalRates(options);
     await this.seedPromotions(options);
-    await this.seedChannelRateMappings(options);
   }
 
   // Fixed seed ID for the default BAR rate plan
@@ -1144,66 +1140,4 @@ export class PricingSeeder extends BaseSeeder {
     this.logComplete('Promotions', promotions.length);
   }
 
-  private async seedChannelRateMappings(options?: any): Promise<void> {
-    this.logStart('Channel Rate Mappings');
-
-    const existingCount = await this.channelRateMappingRepository.count();
-    if (existingCount > 0 && !options?.reset) {
-      this.logSkip('Channel Rate Mappings', `${existingCount} records already exist`);
-      return;
-    }
-
-    if (options?.reset && existingCount > 0) {
-      await this.clearTable('channel_rate_mappings');
-    }
-
-    const grandChainId = '550e8400-e29b-41d4-a716-446655440001';
-    const grandHotelHanoiId = '550e8400-e29b-41d4-a716-446655440010';
-    const otaRatePlanId = '750e8400-e29b-41d4-a716-446655440010'; // OTA BAR Rate
-
-    const mappings: Partial<ChannelRateMapping>[] = [
-      {
-        id: '950e8400-e29b-41d4-a716-446655440201',
-        tenantId: grandChainId,
-        hotelId: grandHotelHanoiId,
-        ratePlanId: otaRatePlanId,
-        channelName: 'Booking.com',
-        isActive: true,
-        pricingConfig: {
-          markupType: 'PERCENTAGE',
-          markupValue: 15,
-          commissionIncluded: false,
-        } as any,
-      },
-      {
-        id: '950e8400-e29b-41d4-a716-446655440202',
-        tenantId: grandChainId,
-        hotelId: grandHotelHanoiId,
-        ratePlanId: otaRatePlanId,
-        channelName: 'Agoda',
-        isActive: true,
-        pricingConfig: {
-          markupType: 'PERCENTAGE',
-          markupValue: 18,
-          commissionIncluded: false,
-        } as any,
-      },
-      {
-        id: '950e8400-e29b-41d4-a716-446655440203',
-        tenantId: grandChainId,
-        hotelId: grandHotelHanoiId,
-        ratePlanId: otaRatePlanId,
-        channelName: 'Traveloka',
-        isActive: true,
-        pricingConfig: {
-          markupType: 'PERCENTAGE',
-          markupValue: 12,
-          commissionIncluded: false,
-        } as any,
-      },
-    ];
-
-    await this.channelRateMappingRepository.save(mappings);
-    this.logComplete('Channel Rate Mappings', mappings.length);
-  }
 }

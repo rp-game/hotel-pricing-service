@@ -9,7 +9,6 @@ export * from './promotion.entity';
 export * from './occupancy-data.entity';
 export * from './price-history.entity';
 export * from './rate-plan.entity';
-export * from './channel-rate-mapping.entity';
 export * from './extra-person-charge.entity';
 export * from './los-discount.entity';
 export * from './meal-plan-rate.entity';

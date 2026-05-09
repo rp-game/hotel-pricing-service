@@ -16,12 +16,6 @@ export class HotelDeleteService {
       );
       count += channelRateOverrideRows.length;
 
-      const channelRateMappingRows = await manager.query(
-        `DELETE FROM "channel_rate_mappings" WHERE rate_plan_id IN (SELECT id FROM "rate_plans" WHERE hotel_id = $1) RETURNING id`,
-        [hotelId],
-      );
-      count += channelRateMappingRows.length;
-
       // Direct hotel-scoped tables (children before parents)
       const tables = [
         'hourly_peak_periods',
