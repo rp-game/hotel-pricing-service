@@ -93,6 +93,24 @@ export class BaseRateRepository {
       .getOne();
   }
 
+  async findByRatePlanAndDateRange(
+    ratePlanId: string,
+    roomTypeId: string,
+    startDate: Date,
+    endDate: Date,
+  ): Promise<RatePlanPricing[]> {
+    return this.repository.createQueryBuilder('baseRate')
+      .where('baseRate.ratePlanId = :ratePlanId', { ratePlanId })
+      .andWhere('baseRate.roomTypeId = :roomTypeId', { roomTypeId })
+      .andWhere('baseRate.isActive = :isActive', { isActive: true })
+      .andWhere(
+        '(baseRate.startDate <= :endDate AND baseRate.endDate >= :startDate)',
+        { startDate, endDate },
+      )
+      .orderBy('baseRate.startDate', 'ASC')
+      .getMany();
+  }
+
   /**
    * Find base rates by hotel ID
    * @param hotelId Hotel ID
