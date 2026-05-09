@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ChannelRateMapping } from '../database/entities/channel-rate-mapping.entity';
 import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
+import { RatePlan } from '../database/entities/rate-plan.entity';
 import { UpdateChannelPricingConfigDto } from '@hotel/contracts/pricing';
 import { PricingAuditService } from '../common/pricing-audit.service';
 import { BaseRateRepository } from '../database/repositories/base-rate.repository';
@@ -14,6 +15,8 @@ export class ChannelPricingService {
   constructor(
     @InjectRepository(ChannelRateMapping)
     private readonly channelRateMappingRepository: Repository<ChannelRateMapping>,
+    @InjectRepository(RatePlan)
+    private readonly ratePlanRepository: Repository<RatePlan>,
     private readonly baseRateRepo: BaseRateRepository,
     private readonly auditService: PricingAuditService,
   ) {}
@@ -98,40 +101,86 @@ export class ChannelPricingService {
     tenantId: string,
     checkInDate?: string,
     checkOutDate?: string,
-  ): Promise<{ basePrice: number; markup: number; finalPrice: number; markupApplied: { type: 'PERCENTAGE' | 'FIXED'; value: number } | null }> {
-    const date = checkInDate ? new Date(checkInDate) : new Date();
-
-    const ratePricing = await this.baseRateRepo.findByRatePlanAndDate(ratePlanId, roomTypeId, date);
-    const basePrice = ratePricing?.basePrice ?? 0;
+  ): Promise<{ basePrice: number; markup: number; finalPrice: number; markupApplied: { type: 'PERCENTAGE' | 'FIXED'; value: number } | null; perNightPrices?: Record<string, number> }> {
+    const fromDate = checkInDate ? new Date(checkInDate) : new Date();
+    const toDate = checkOutDate ? new Date(checkOutDate) : fromDate;
 
     const markupMapping = await this.channelRateMappingRepository.findOne({
       where: { ratePlanId, channelName, tenantId, isActive: true },
     });
 
-    if (!markupMapping?.pricingConfig?.markupType || markupMapping.pricingConfig.markupValue == null) {
-      return { basePrice, markup: 0, finalPrice: basePrice, markupApplied: null };
+    const config = markupMapping?.pricingConfig;
+    const hasMarkup = config?.markupType != null && config?.markupValue != null;
+
+    const applyMarkup = (price: number): number => {
+      if (!hasMarkup) return price;
+      let markup = config.markupType === 'PERCENTAGE'
+        ? Math.round(price * config.markupValue / 100)
+        : config.markupValue;
+      let final = price + markup;
+      if (config.minRate != null && final < config.minRate) final = config.minRate;
+      if (config.maxRate != null && final > config.maxRate) final = config.maxRate;
+      return final;
+    };
+
+    let pricingRows = await this.baseRateRepo.findByRatePlanAndDateRange(ratePlanId, roomTypeId, fromDate, toDate);
+
+    if (pricingRows.length === 0) {
+      const ratePlan = await this.ratePlanRepository.findOne({ where: { id: ratePlanId } });
+      if (ratePlan?.parentRatePlanId) {
+        this.logger.debug(`[calculateForOta] No rows for ${ratePlanId}, falling back to parent ${ratePlan.parentRatePlanId}`);
+        pricingRows = await this.baseRateRepo.findByRatePlanAndDateRange(ratePlan.parentRatePlanId, roomTypeId, fromDate, toDate);
+      }
     }
 
-    const config = markupMapping.pricingConfig;
+    const perNightPrices: Record<string, number> = {};
+    const current = new Date(fromDate);
+
+    while (current <= toDate) {
+      const dayStr = current.toISOString().slice(0, 10);
+      const row = pricingRows.find(r => new Date(r.startDate) <= current && new Date(r.endDate) >= current);
+
+      if (!row) {
+        this.logger.warn(`[calculateForOta] No pricing row covers ${dayStr} for ratePlan=${ratePlanId} room=${roomTypeId}`);
+      } else {
+        const dayBase = this.getDayPrice(row, current);
+        perNightPrices[dayStr] = applyMarkup(dayBase);
+      }
+
+      current.setDate(current.getDate() + 1);
+    }
+
+    // For single-date or backward-compat: use checkInDate price as finalPrice
+    const checkInStr = fromDate.toISOString().slice(0, 10);
+    const checkInRow = pricingRows.find(r => new Date(r.startDate) <= fromDate && new Date(r.endDate) >= fromDate);
+    const basePrice = checkInRow ? this.getDayPrice(checkInRow, fromDate) : 0;
+
     let markup = 0;
-
-    if (config.markupType === 'PERCENTAGE') {
-      markup = Math.round(basePrice * config.markupValue / 100);
-    } else {
-      markup = config.markupValue;
+    let finalPrice = basePrice;
+    if (hasMarkup && basePrice > 0) {
+      if (config.markupType === 'PERCENTAGE') {
+        markup = Math.round(basePrice * config.markupValue / 100);
+      } else {
+        markup = config.markupValue;
+      }
+      finalPrice = basePrice + markup;
+      if (config.minRate != null && finalPrice < config.minRate) finalPrice = config.minRate;
+      if (config.maxRate != null && finalPrice > config.maxRate) finalPrice = config.maxRate;
     }
-
-    let finalPrice = basePrice + markup;
-
-    if (config.minRate != null && finalPrice < config.minRate) finalPrice = config.minRate;
-    if (config.maxRate != null && finalPrice > config.maxRate) finalPrice = config.maxRate;
 
     return {
       basePrice,
       markup,
-      finalPrice,
-      markupApplied: { type: config.markupType, value: config.markupValue },
+      finalPrice: perNightPrices[checkInStr] ?? finalPrice,
+      markupApplied: hasMarkup ? { type: config.markupType, value: config.markupValue } : null,
+      perNightPrices,
     };
+  }
+
+  private getDayPrice(row: RatePlanPricing, date: Date): number {
+    const dayMap = ['sundayPrice', 'mondayPrice', 'tuesdayPrice', 'wednesdayPrice', 'thursdayPrice', 'fridayPrice', 'saturdayPrice'];
+    const dayPrice = row[dayMap[date.getDay()]];
+    return (dayPrice != null && dayPrice > 0) ? dayPrice : row.basePrice;
   }
 
   async updatePricingConfig(
