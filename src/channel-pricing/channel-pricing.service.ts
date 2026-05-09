@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { ChannelRateMapping } from '../database/entities/channel-rate-mapping.entity';
 import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
 import { RatePlan } from '../database/entities/rate-plan.entity';
+import { RoomTypeBaseRate } from '../database/entities/room-type-base-rate.entity';
 import { UpdateChannelPricingConfigDto } from '@hotel/contracts/pricing';
 import { PricingAuditService } from '../common/pricing-audit.service';
 import { BaseRateRepository } from '../database/repositories/base-rate.repository';
@@ -17,6 +18,8 @@ export class ChannelPricingService {
     private readonly channelRateMappingRepository: Repository<ChannelRateMapping>,
     @InjectRepository(RatePlan)
     private readonly ratePlanRepository: Repository<RatePlan>,
+    @InjectRepository(RoomTypeBaseRate)
+    private readonly roomTypeBaseRateRepository: Repository<RoomTypeBaseRate>,
     private readonly baseRateRepo: BaseRateRepository,
     private readonly auditService: PricingAuditService,
   ) {}
@@ -131,6 +134,33 @@ export class ChannelPricingService {
         this.logger.debug(`[calculateForOta] No rows for ${ratePlanId}, falling back to parent ${ratePlan.parentRatePlanId}`);
         pricingRows = await this.baseRateRepo.findByRatePlanAndDateRange(ratePlan.parentRatePlanId, roomTypeId, fromDate, toDate);
       }
+    }
+
+    // Final fallback: use room_type_base_rates (Layer 1) as a flat price for all nights
+    if (pricingRows.length === 0) {
+      this.logger.debug(`[calculateForOta] No rate_plan_pricing rows — falling back to room_type_base_rates for room=${roomTypeId}`);
+      const baseRateRow = await this.roomTypeBaseRateRepository.findOne({
+        where: { tenantId, hotelId, roomTypeId, isActive: true },
+      });
+
+      const flatBase = baseRateRow ? Number(baseRateRow.baseRate) : 0;
+      const perNightPrices: Record<string, number> = {};
+      const current = new Date(fromDate);
+      while (current <= toDate) {
+        const dayStr = current.toISOString().slice(0, 10);
+        perNightPrices[dayStr] = applyMarkup(flatBase);
+        current.setDate(current.getDate() + 1);
+      }
+      const checkInStr = fromDate.toISOString().slice(0, 10);
+      const finalPrice = perNightPrices[checkInStr] ?? 0;
+      const markup = finalPrice - flatBase;
+      return {
+        basePrice: flatBase,
+        markup,
+        finalPrice,
+        markupApplied: hasMarkup ? { type: config.markupType, value: config.markupValue } : null,
+        perNightPrices,
+      };
     }
 
     const perNightPrices: Record<string, number> = {};
