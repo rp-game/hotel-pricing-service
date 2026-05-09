@@ -1,11 +1,13 @@
-import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { ClientProxy } from '@nestjs/microservices';
+import { firstValueFrom, timeout } from 'rxjs';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ChannelRateMapping } from '../database/entities/channel-rate-mapping.entity';
 import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
 import { RatePlan } from '../database/entities/rate-plan.entity';
 import { RoomTypeBaseRate } from '../database/entities/room-type-base-rate.entity';
-import { UpdateChannelPricingConfigDto } from '@hotel/contracts/pricing';
+import { UpdateChannelPricingConfigDto, calculateTax, DEFAULT_TAX_CONFIG, TaxConfig } from '@hotel/contracts/pricing';
 import { PricingAuditService } from '../common/pricing-audit.service';
 import { BaseRateRepository } from '../database/repositories/base-rate.repository';
 
@@ -22,7 +24,29 @@ export class ChannelPricingService {
     private readonly roomTypeBaseRateRepository: Repository<RoomTypeBaseRate>,
     private readonly baseRateRepo: BaseRateRepository,
     private readonly auditService: PricingAuditService,
+    @Inject('INVENTORY_SERVICE') private readonly inventoryClient: ClientProxy,
   ) {}
+
+  private async getHotelTaxConfig(hotelId: string): Promise<TaxConfig> {
+    try {
+      const response: any = await firstValueFrom(
+        this.inventoryClient.send('hotels.findOne', { id: hotelId }).pipe(timeout(3000)),
+      );
+      const raw = response?.data?.operationSettings?.taxConfiguration;
+      if (raw) {
+        return {
+          vatRate: typeof raw.vatRate === 'number' ? raw.vatRate : DEFAULT_TAX_CONFIG.vatRate,
+          serviceChargeRate:
+            typeof raw.serviceChargeRate === 'number'
+              ? raw.serviceChargeRate
+              : DEFAULT_TAX_CONFIG.serviceChargeRate,
+        };
+      }
+    } catch (err) {
+      this.logger.warn(`[calculateForOta] Failed to fetch tax config for hotel ${hotelId}: ${(err as Error).message}, using defaults`);
+    }
+    return { ...DEFAULT_TAX_CONFIG };
+  }
 
   async getChannelRateMapping(id: string, tenantId: string): Promise<ChannelRateMapping> {
     const mapping = await this.channelRateMappingRepository.findOne({
@@ -115,6 +139,10 @@ export class ChannelPricingService {
     const config = markupMapping?.pricingConfig;
     const hasMarkup = config?.markupType != null && config?.markupValue != null;
 
+    const taxConfig = await this.getHotelTaxConfig(hotelId);
+    const applyTax = (price: number): number =>
+      price > 0 ? calculateTax(price, taxConfig).grossAmount : price;
+
     const applyMarkup = (price: number): number => {
       if (!hasMarkup) return price;
       let markup = config.markupType === 'PERCENTAGE'
@@ -125,6 +153,8 @@ export class ChannelPricingService {
       if (config.maxRate != null && final > config.maxRate) final = config.maxRate;
       return final;
     };
+
+    const applyMarkupAndTax = (price: number): number => applyTax(applyMarkup(price));
 
     let pricingRows = await this.baseRateRepo.findByRatePlanAndDateRange(ratePlanId, roomTypeId, fromDate, toDate);
 
@@ -149,12 +179,12 @@ export class ChannelPricingService {
       const current = new Date(fromDate);
       while (current <= toDate) {
         const dayStr = current.toISOString().slice(0, 10);
-        perNightPrices[dayStr] = applyMarkup(flatBase);
+        perNightPrices[dayStr] = applyMarkupAndTax(flatBase);
         current.setDate(current.getDate() + 1);
       }
       const checkInStr = fromDate.toISOString().slice(0, 10);
       const finalPrice = perNightPrices[checkInStr] ?? 0;
-      const markup = finalPrice - flatBase;
+      const markup = applyMarkup(flatBase) - flatBase;
       return {
         basePrice: flatBase,
         markup,
@@ -175,7 +205,7 @@ export class ChannelPricingService {
         this.logger.warn(`[calculateForOta] No pricing row covers ${dayStr} for ratePlan=${ratePlanId} room=${roomTypeId}`);
       } else {
         const dayBase = this.getDayPrice(row, current);
-        perNightPrices[dayStr] = applyMarkup(dayBase);
+        perNightPrices[dayStr] = applyMarkupAndTax(dayBase);
       }
 
       current.setDate(current.getDate() + 1);
@@ -198,6 +228,7 @@ export class ChannelPricingService {
       if (config.minRate != null && finalPrice < config.minRate) finalPrice = config.minRate;
       if (config.maxRate != null && finalPrice > config.maxRate) finalPrice = config.maxRate;
     }
+    finalPrice = applyTax(finalPrice);
 
     return {
       basePrice,
