@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, DataSource } from 'typeorm';
 import { RatePlan } from '../database/entities/rate-plan.entity';
 import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
+import { RoomTypeBaseRate } from '../database/entities/room-type-base-rate.entity';
 import { RatePlanExtensionRun } from '../database/entities/rate-plan-extension-run.entity';
 import { RatePlanExtensionLog } from '../database/entities/rate-plan-extension-log.entity';
 import { selectTemplatePerRoom, getRoomTypesForPlan, findLatestEndDate } from './template-selector';
@@ -41,6 +42,7 @@ export class RatePlanExtensionService {
   constructor(
     @InjectRepository(RatePlan) private readonly ratePlanRepo: Repository<RatePlan>,
     @InjectRepository(RatePlanPricing) private readonly pricingRepo: Repository<RatePlanPricing>,
+    @InjectRepository(RoomTypeBaseRate) private readonly baseRateRepo: Repository<RoomTypeBaseRate>,
     @InjectRepository(RatePlanExtensionRun) private readonly runRepo: Repository<RatePlanExtensionRun>,
     @InjectRepository(RatePlanExtensionLog) private readonly logRepo: Repository<RatePlanExtensionLog>,
     private readonly dataSource: DataSource,
@@ -218,8 +220,15 @@ export class RatePlanExtensionService {
       const horizonEnd = addDaysIso(today, HORIZON_DAYS);
       const targetEnd = ratePlan.validTo ? minIso(horizonEnd, ratePlan.validTo) : horizonEnd;
 
-      const roomTypes = await getRoomTypesForPlan(this.pricingRepo, ratePlan.id);
-      if (roomTypes.length === 0) return skip('SKIPPED_NO_ACTIVE_TEMPLATE');
+      const existingRoomTypes = await getRoomTypesForPlan(this.pricingRepo, ratePlan.id);
+      const baseRates = await this.baseRateRepo.find({
+        where: { tenantId: ratePlan.tenantId, hotelId: ratePlan.hotelId, isActive: true },
+      });
+      const baseRateByRoom = new Map(baseRates.map((b) => [b.roomTypeId, b]));
+
+      // Union: rooms with existing pricing + rooms with base rate (covers bootstrap case for new plans).
+      const roomTypeSet = new Set<string>([...existingRoomTypes, ...baseRateByRoom.keys()]);
+      if (roomTypeSet.size === 0) return skip('SKIPPED_NO_ACTIVE_TEMPLATE');
 
       const createdIds: string[] = [];
       let earliestStart: string | null = null;
@@ -229,24 +238,47 @@ export class RatePlanExtensionService {
       let templatePricingId: string | null = null;
       const roomFailures: string[] = [];
 
-      for (const roomTypeId of roomTypes) {
+      for (const roomTypeId of roomTypeSet) {
         try {
           const template = await selectTemplatePerRoom(
             manager.getRepository(RatePlanPricing) as Repository<RatePlanPricing>,
             ratePlan.id,
             roomTypeId,
           );
-          if (!template) continue; // no template for this room → skip room only
-
           const latest = await findLatestEndDate(
             manager.getRepository(RatePlanPricing) as Repository<RatePlanPricing>,
             ratePlan.id,
             roomTypeId,
           );
-          if (!latest) continue;
 
-          let start = addDaysIso(latest, 1);
-          if (ratePlan.validFrom) start = maxIso(start, ratePlan.validFrom);
+          // Bootstrap from RoomTypeBaseRate if no existing pricing for this room type.
+          // Used when rate plan is brand-new OR room type was added after plan creation.
+          let start: string;
+          let basePrice: number;
+          let weekdayPrice: number | null = null;
+          let weekendPrice: number | null = null;
+          let occupancyRules: any = null;
+          let lengthOfStayRules: any = null;
+          let templateRef: { id: string; startDate: any; endDate: any } | null = null;
+
+          if (!template || !latest) {
+            const baseRate = baseRateByRoom.get(roomTypeId);
+            if (!baseRate) continue; // truly nothing to seed from
+            start = ratePlan.validFrom ? maxIso(today, ratePlan.validFrom) : today;
+            basePrice = Number(baseRate.baseRate);
+            if (baseRate.useWeekdayWeekend) {
+              weekdayPrice = baseRate.weekdayRate != null ? Number(baseRate.weekdayRate) : null;
+              weekendPrice = baseRate.weekendRate != null ? Number(baseRate.weekendRate) : null;
+            }
+          } else {
+            start = addDaysIso(latest, 1);
+            if (ratePlan.validFrom) start = maxIso(start, ratePlan.validFrom);
+            basePrice = Number(template.basePrice);
+            occupancyRules = template.occupancyRules;
+            lengthOfStayRules = template.lengthOfStayRules;
+            templateRef = { id: template.id, startDate: template.startDate, endDate: template.endDate };
+          }
+
           if (ratePlan.validFrom && ratePlan.validFrom > targetEnd) continue;
           if (start > targetEnd) continue;
 
@@ -259,16 +291,16 @@ export class RatePlanExtensionService {
               ratePlanId: ratePlan.id,
               startDate: seg.start as unknown as Date,
               endDate: seg.end as unknown as Date,
-              basePrice: template.basePrice,
-              mondayPrice: template.mondayPrice,
-              tuesdayPrice: template.tuesdayPrice,
-              wednesdayPrice: template.wednesdayPrice,
-              thursdayPrice: template.thursdayPrice,
-              fridayPrice: template.fridayPrice,
-              saturdayPrice: template.saturdayPrice,
-              sundayPrice: template.sundayPrice,
-              occupancyRules: template.occupancyRules,
-              lengthOfStayRules: template.lengthOfStayRules,
+              basePrice,
+              mondayPrice: template?.mondayPrice ?? weekdayPrice,
+              tuesdayPrice: template?.tuesdayPrice ?? weekdayPrice,
+              wednesdayPrice: template?.wednesdayPrice ?? weekdayPrice,
+              thursdayPrice: template?.thursdayPrice ?? weekdayPrice,
+              fridayPrice: template?.fridayPrice ?? weekendPrice,
+              saturdayPrice: template?.saturdayPrice ?? weekendPrice,
+              sundayPrice: template?.sundayPrice ?? weekendPrice,
+              occupancyRules,
+              lengthOfStayRules,
               isActive: true,
             });
             try {
@@ -277,22 +309,21 @@ export class RatePlanExtensionService {
               earliestStart = earliestStart ? minIso(earliestStart, seg.start) : seg.start;
               latestEnd = latestEnd ? maxIso(latestEnd, seg.end) : seg.end;
               if (!templatePricingId) {
-                templatePricingId = template.id;
-                templateLabel = `${formatDateLabel(template.startDate as unknown as string)} – ${formatDateLabel(template.endDate as unknown as string)}`;
+                if (templateRef) {
+                  templatePricingId = templateRef.id;
+                  templateLabel = `${formatDateLabel(templateRef.startDate as unknown as string)} – ${formatDateLabel(templateRef.endDate as unknown as string)}`;
+                } else {
+                  templateLabel = `Bootstrap from base rate`;
+                }
                 templateSnapshot = {
-                  basePrice: template.basePrice,
-                  mondayPrice: template.mondayPrice,
-                  tuesdayPrice: template.tuesdayPrice,
-                  wednesdayPrice: template.wednesdayPrice,
-                  thursdayPrice: template.thursdayPrice,
-                  fridayPrice: template.fridayPrice,
-                  saturdayPrice: template.saturdayPrice,
-                  sundayPrice: template.sundayPrice,
+                  basePrice,
+                  weekdayPrice,
+                  weekendPrice,
+                  source: templateRef ? 'longest-active-range' : 'room_type_base_rate',
                 };
               }
             } catch (e: any) {
               if (e?.code === '23505') {
-                // Unique violation — already covered by a parallel run, treat as covered.
                 continue;
               }
               throw e;
