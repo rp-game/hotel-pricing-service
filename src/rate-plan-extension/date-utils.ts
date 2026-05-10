@@ -65,6 +65,23 @@ export function subtractBlackouts(
   return segments.filter((s) => s.start <= s.end);
 }
 
+/**
+ * ISO day-of-week: Monday=1 .. Sunday=7.
+ */
+export function isoDow(iso: string): number {
+  const d = new Date(`${iso}T00:00:00Z`);
+  const js = d.getUTCDay(); // Sun=0..Sat=6
+  return js === 0 ? 7 : js;
+}
+
+/**
+ * Return the Monday (ISO start) of the week containing `iso`.
+ */
+export function mondayOfWeekIso(iso: string): string {
+  const dow = isoDow(iso);
+  return addDaysIso(iso, -(dow - 1));
+}
+
 export function formatDateLabel(iso: string): string {
   const [y, m, d] = iso.split('-');
   return `${d}/${m}/${y}`;

@@ -1,21 +1,6 @@
 import { Controller, Logger } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { RatesService } from './rates.service';
-import { RatePlanPricingDetailService } from './rate-plan-pricing-detail.service';
-import {
-  ListRatePlanPricingRequest,
-  ListRatePlanPricingResponse,
-  BulkCreateWithSplitRequest,
-  BulkCreateWithSplitResponse,
-  UpdateRangeRequest,
-  UpdateRangeResponse,
-  SoftDeleteRangeRequest,
-  SoftDeleteRangeResponse,
-  BootstrapFromBaseRateRequest,
-  BootstrapFromBaseRateResponse,
-  DetectConflictsRequest,
-  DetectConflictsResponse,
-} from '@hotel/contracts/pricing';
 import { NatsResponse, NatsResponseHelper } from '../common/nats-response.helper';
 import { GetRatesDto } from './dto/get-rates.dto';
 import { CalculateRateDto } from './dto/calculate-rate.dto';
@@ -65,62 +50,7 @@ export class RatesNatsController {
 
   constructor(
     private readonly ratesService: RatesService,
-    private readonly detailService: RatePlanPricingDetailService,
   ) {}
-
-  @MessagePattern('pricing.rates.listByRatePlan')
-  async listByRatePlan(@Payload() payload: ListRatePlanPricingRequest) {
-    try {
-      return { success: true, data: await this.detailService.list(payload) };
-    } catch (err: any) {
-      return { success: false, error: err?.message ?? 'Unknown error' };
-    }
-  }
-
-  @MessagePattern('pricing.rates.bulkCreateWithSplit')
-  async bulkCreateWithSplit(@Payload() payload: BulkCreateWithSplitRequest) {
-    try {
-      return { success: true, data: await this.detailService.bulkCreateWithSplit(payload) };
-    } catch (err: any) {
-      return { success: false, error: err?.message ?? 'Unknown error' };
-    }
-  }
-
-  @MessagePattern('pricing.rates.updateRange')
-  async updateRange(@Payload() payload: UpdateRangeRequest) {
-    try {
-      return { success: true, data: await this.detailService.updateRange(payload) };
-    } catch (err: any) {
-      return { success: false, error: err?.message ?? 'Unknown error' };
-    }
-  }
-
-  @MessagePattern('pricing.rates.softDelete')
-  async softDelete(@Payload() payload: SoftDeleteRangeRequest) {
-    try {
-      return { success: true, data: await this.detailService.softDelete(payload) };
-    } catch (err: any) {
-      return { success: false, error: err?.message ?? 'Unknown error' };
-    }
-  }
-
-  @MessagePattern('pricing.rates.bootstrapFromBaseRate')
-  async bootstrapFromBaseRate(@Payload() payload: BootstrapFromBaseRateRequest) {
-    try {
-      return { success: true, data: await this.detailService.bootstrapFromBaseRate(payload) };
-    } catch (err: any) {
-      return { success: false, error: err?.message ?? 'Unknown error' };
-    }
-  }
-
-  @MessagePattern('pricing.rates.detectConflicts')
-  async detectConflicts(@Payload() payload: DetectConflictsRequest) {
-    try {
-      return { success: true, data: await this.detailService.detectConflicts(payload) };
-    } catch (err: any) {
-      return { success: false, error: err?.message ?? 'Unknown error' };
-    }
-  }
 
   @MessagePattern('pricing.rates.get')
   async getRates(@Payload() payload: GetRatesRequest): Promise<GetRatesNatsResponse> {

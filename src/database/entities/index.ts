@@ -1,5 +1,4 @@
 export * from './room-type-base-rate.entity';
-export * from './rate-plan-pricing.entity';
 export * from './seasonal-rate.entity';
 export * from './date-specific-rate.entity';
 export * from './channel-rate.entity';

@@ -2,16 +2,16 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ClientsModule, Transport } from '@nestjs/microservices';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
 import { RatePlan } from '../database/entities/rate-plan.entity';
 import { RoomTypeBaseRate } from '../database/entities/room-type-base-rate.entity';
-import { BaseRateRepository } from '../database/repositories/base-rate.repository';
 import { ChannelPricingService } from './channel-pricing.service';
 import { ChannelPricingNatsController } from './channel-pricing-nats.controller';
+import { RoomTypeWeeklyPricingModule } from '../room-type-weekly-pricing/room-type-weekly-pricing.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([RatePlanPricing, RatePlan, RoomTypeBaseRate]),
+    TypeOrmModule.forFeature([RatePlan, RoomTypeBaseRate]),
+    RoomTypeWeeklyPricingModule,
     ClientsModule.registerAsync([
       {
         name: 'INVENTORY_SERVICE',
@@ -38,7 +38,7 @@ import { ChannelPricingNatsController } from './channel-pricing-nats.controller'
     ]),
   ],
   controllers: [ChannelPricingNatsController],
-  providers: [ChannelPricingService, BaseRateRepository],
+  providers: [ChannelPricingService],
   exports: [ChannelPricingService],
 })
 export class ChannelPricingModule {}

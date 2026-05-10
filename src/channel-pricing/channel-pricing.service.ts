@@ -3,7 +3,6 @@ import { ClientProxy } from '@nestjs/microservices';
 import { firstValueFrom, timeout } from 'rxjs';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
 import { RatePlan } from '../database/entities/rate-plan.entity';
 import { RoomTypeBaseRate } from '../database/entities/room-type-base-rate.entity';
 import { calculateTax, DEFAULT_TAX_CONFIG, TaxConfig } from '@hotel/contracts/pricing';
@@ -13,7 +12,7 @@ import type {
   CalculateForOtaBatchItemResult,
 } from '@hotel/contracts/pricing';
 import type { ChannelDistribution, ChannelPricingConfig } from '@hotel/contracts/channel';
-import { BaseRateRepository } from '../database/repositories/base-rate.repository';
+import { RoomTypeWeeklyPricingService } from '../room-type-weekly-pricing/room-type-weekly-pricing.service';
 
 interface CacheEntry {
   value: ChannelPricingConfig | null;
@@ -33,7 +32,7 @@ export class ChannelPricingService {
     private readonly ratePlanRepository: Repository<RatePlan>,
     @InjectRepository(RoomTypeBaseRate)
     private readonly roomTypeBaseRateRepository: Repository<RoomTypeBaseRate>,
-    private readonly baseRateRepo: BaseRateRepository,
+    private readonly weeklyPricingService: RoomTypeWeeklyPricingService,
     @Inject('INVENTORY_SERVICE') private readonly inventoryClient: ClientProxy,
     @Inject('CHANNEL_SERVICE') private readonly channelClient: ClientProxy,
   ) {}
@@ -180,82 +179,40 @@ export class ChannelPricingService {
 
     const applyMarkupAndTax = (price: number): number => applyTax(applyMarkup(price));
 
-    let pricingRows = await this.baseRateRepo.findByRatePlanAndDateRange(
-      ratePlanId,
-      roomTypeId,
-      fromDate,
-      toDate,
-    );
+    // Resolve per-night base price: Layer 1a (weekly) → Layer 1b (room_type_base_rate weekday/weekend or flat).
+    const baseRateRow = await this.roomTypeBaseRateRepository.findOne({
+      where: { tenantId, hotelId, roomTypeId, isActive: true },
+    });
+    const flatBase = baseRateRow ? Number(baseRateRow.baseRate) : 0;
+    const useWeekdayWeekend = baseRateRow?.useWeekdayWeekend ?? false;
+    const weekdayRate = baseRateRow?.weekdayRate != null ? Number(baseRateRow.weekdayRate) : flatBase;
+    const weekendRate = baseRateRow?.weekendRate != null ? Number(baseRateRow.weekendRate) : flatBase;
+    const pickFallback = (d: Date): number => {
+      if (!useWeekdayWeekend) return flatBase;
+      const dow = d.getDay();
+      const isWeekend = dow === 0 || dow === 5 || dow === 6;
+      return isWeekend ? weekendRate : weekdayRate;
+    };
 
-    if (pricingRows.length === 0) {
-      const ratePlan = await this.ratePlanRepository.findOne({ where: { id: ratePlanId } });
-      if (ratePlan?.parentRatePlanId) {
-        pricingRows = await this.baseRateRepo.findByRatePlanAndDateRange(
-          ratePlan.parentRatePlanId,
-          roomTypeId,
-          fromDate,
-          toDate,
-        );
-      }
-    }
-
-    if (pricingRows.length === 0) {
-      const baseRateRow = await this.roomTypeBaseRateRepository.findOne({
-        where: { tenantId, hotelId, roomTypeId, isActive: true },
-      });
-      const flatBase = baseRateRow ? Number(baseRateRow.baseRate) : 0;
-      const weekendRate = baseRateRow?.weekendRate != null ? Number(baseRateRow.weekendRate) : null;
-      const weekdayRate = baseRateRow?.weekdayRate != null ? Number(baseRateRow.weekdayRate) : null;
-      // Weekend = Fri (5), Sat (6), Sun (0) per room_type_base_rate entity comment.
-      const pickDayBase = (d: Date): number => {
-        const dow = d.getDay();
-        const isWeekend = dow === 0 || dow === 5 || dow === 6;
-        if (isWeekend && weekendRate && weekendRate > 0) return weekendRate;
-        if (!isWeekend && weekdayRate && weekdayRate > 0) return weekdayRate;
-        return flatBase;
-      };
-      const perNightPrices: Record<string, number> = {};
-      const current = new Date(fromDate);
-      while (current <= toDate) {
-        perNightPrices[current.toISOString().slice(0, 10)] = applyMarkupAndTax(pickDayBase(current));
-        current.setDate(current.getDate() + 1);
-      }
-      const checkInStr = fromDate.toISOString().slice(0, 10);
-      const finalPrice = perNightPrices[checkInStr] ?? 0;
-      const checkInBase = pickDayBase(fromDate);
-      const markup = applyMarkup(checkInBase) - checkInBase;
-      return {
-        basePrice: checkInBase,
-        markup,
-        finalPrice,
-        markupApplied: hasMarkup ? { type: config!.markupType!, value: config!.markupValue! } : null,
-        perNightPrices,
-      };
-    }
+    const resolveDayBase = async (d: Date): Promise<number> => {
+      const iso = d.toISOString().slice(0, 10);
+      const w = await this.weeklyPricingService.lookupPriceForDate(tenantId, hotelId, roomTypeId, iso);
+      return w != null ? w : pickFallback(d);
+    };
 
     const perNightPrices: Record<string, number> = {};
     const current = new Date(fromDate);
     while (current <= toDate) {
-      const dayStr = current.toISOString().slice(0, 10);
-      const row = pricingRows.find(
-        (r) => new Date(r.startDate) <= current && new Date(r.endDate) >= current,
-      );
-      if (row) {
-        perNightPrices[dayStr] = applyMarkupAndTax(this.getDayPrice(row, current));
-      }
+      const dayBase = await resolveDayBase(current);
+      perNightPrices[current.toISOString().slice(0, 10)] = applyMarkupAndTax(dayBase);
       current.setDate(current.getDate() + 1);
     }
-
     const checkInStr = fromDate.toISOString().slice(0, 10);
-    const checkInRow = pricingRows.find(
-      (r) => new Date(r.startDate) <= fromDate && new Date(r.endDate) >= fromDate,
-    );
-    const basePrice = checkInRow ? this.getDayPrice(checkInRow, fromDate) : 0;
-    const markup = applyMarkup(basePrice) - basePrice;
-    const finalPrice = perNightPrices[checkInStr] ?? applyMarkupAndTax(basePrice);
-
+    const checkInBase = await resolveDayBase(fromDate);
+    const markup = applyMarkup(checkInBase) - checkInBase;
+    const finalPrice = perNightPrices[checkInStr] ?? applyMarkupAndTax(checkInBase);
     return {
-      basePrice,
+      basePrice: checkInBase,
       markup,
       finalPrice,
       markupApplied: hasMarkup ? { type: config!.markupType!, value: config!.markupValue! } : null,
@@ -304,17 +261,4 @@ export class ChannelPricingService {
     return results;
   }
 
-  private getDayPrice(row: RatePlanPricing, date: Date): number {
-    const dayMap = [
-      'sundayPrice',
-      'mondayPrice',
-      'tuesdayPrice',
-      'wednesdayPrice',
-      'thursdayPrice',
-      'fridayPrice',
-      'saturdayPrice',
-    ];
-    const dayPrice = (row as any)[dayMap[date.getDay()]];
-    return dayPrice != null && dayPrice > 0 ? dayPrice : row.basePrice;
-  }
 }

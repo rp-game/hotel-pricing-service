@@ -3,16 +3,19 @@ import { SetDynamicPricingRulesDto } from './dto/set-dynamic-pricing-rules.dto';
 import { GetDemandForecastDto } from './dto/get-demand-forecast.dto';
 import { UpdateOccupancyDataDto } from './dto/update-occupancy-data.dto';
 import { RateAdjustmentType } from 'src/common/enums/rate-adjustment-type.enum';
-import { DynamicPricingRuleRepository, OccupancyDataRepository, BaseRateRepository } from 'src/database/repositories';
+import { DynamicPricingRuleRepository, OccupancyDataRepository } from 'src/database/repositories';
 
 @Injectable()
 export class YieldManagementService {
   private readonly logger = new Logger(YieldManagementService.name);
+  // Legacy base-rate path migrated to room_type_weekly_pricing; stub returns empty list.
+  private readonly baseRateRepository = {
+    findByHotel: async (_hotelId: string, _roomTypeId?: string): Promise<any[]> => [],
+  };
 
   constructor(
     private readonly dynamicPricingRuleRepository: DynamicPricingRuleRepository,
     private readonly occupancyDataRepository: OccupancyDataRepository,
-    private readonly baseRateRepository: BaseRateRepository,
   ) {}
 
   /**

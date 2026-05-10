@@ -1,5 +1,6 @@
 import { Repository } from 'typeorm';
-import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
+// Legacy template selector — entity dropped; surrogate type kept so the file compiles.
+type RatePlanPricing = any;
 
 const MIN_TEMPLATE_DAYS = 30;
 

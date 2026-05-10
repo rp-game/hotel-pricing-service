@@ -5,7 +5,6 @@ import { RatesModule } from './rates/rates.module';
 import { RatePlansModule } from './rate-plans/rate-plans.module';
 import { PromotionsModule } from './promotions/promotions.module';
 import { VouchersModule } from './vouchers/vouchers.module';
-import { BaseRatesModule } from './base-rates/base-rates.module';
 import { YieldManagementModule } from './yield-management/yield-management.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { EventsModule } from './events/events.module';
@@ -27,6 +26,7 @@ import { DbOperationsModule } from './database/db-operations.module';
 import { PricingAuditModule } from './common/pricing-audit.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { RatePlanExtensionModule } from './rate-plan-extension/rate-plan-extension.module';
+import { RoomTypeWeeklyPricingModule } from './room-type-weekly-pricing/room-type-weekly-pricing.module';
 
 @Module({
   imports: [
@@ -51,7 +51,6 @@ import { RatePlanExtensionModule } from './rate-plan-extension/rate-plan-extensi
     RatePlansModule,
     PromotionsModule,
     VouchersModule,
-    BaseRatesModule,
     YieldManagementModule,
     AnalyticsModule,
     EventsModule,
@@ -69,6 +68,7 @@ import { RatePlanExtensionModule } from './rate-plan-extension/rate-plan-extensi
     DbOperationsModule,
     PricingAuditModule,
     RatePlanExtensionModule,
+    RoomTypeWeeklyPricingModule,
   ],
   controllers: [],
   providers: [],

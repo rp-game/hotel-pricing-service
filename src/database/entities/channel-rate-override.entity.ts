@@ -2,13 +2,10 @@ import {
   Entity,
   PrimaryGeneratedColumn,
   Column,
-  ManyToOne,
-  JoinColumn,
   CreateDateColumn,
   UpdateDateColumn,
   Index,
 } from 'typeorm';
-import { RatePlanPricing } from './rate-plan-pricing.entity';
 
 /**
  * ChannelRateOverride Entity
@@ -45,10 +42,6 @@ export class ChannelRateOverride {
 
   @Column({ default: true })
   isActive: boolean;
-
-  @ManyToOne(() => RatePlanPricing, { onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'base_rate_id' })
-  baseRate: RatePlanPricing;
 
   @CreateDateColumn()
   createdAt: Date;

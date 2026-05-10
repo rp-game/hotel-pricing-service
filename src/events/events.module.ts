@@ -3,14 +3,13 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ClientsModule, Transport } from '@nestjs/microservices';
 import { EventsService } from './events.service';
 import { OccupancyData } from 'src/database/entities/occupancy-data.entity';
-import { RatePlanPricing } from 'src/database/entities/rate-plan-pricing.entity';
 import { DynamicPricingRule } from 'src/database/entities/dynamic-pricing-rule.entity';
-import { OccupancyDataRepository, BaseRateRepository, DynamicPricingRuleRepository } from 'src/database/repositories';
+import { OccupancyDataRepository, DynamicPricingRuleRepository } from 'src/database/repositories';
 import { YieldManagementModule } from '../yield-management/yield-management.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([OccupancyData, RatePlanPricing, DynamicPricingRule]),
+    TypeOrmModule.forFeature([OccupancyData, DynamicPricingRule]),
     YieldManagementModule,
     ClientsModule.register([
       {
@@ -26,7 +25,6 @@ import { YieldManagementModule } from '../yield-management/yield-management.modu
   providers: [
     EventsService,
     OccupancyDataRepository,
-    BaseRateRepository,
     DynamicPricingRuleRepository,
   ],
   exports: [EventsService],

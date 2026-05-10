@@ -6,7 +6,7 @@ import { BookingCreatedEventDto } from './dto/booking-created-event.dto';
 import { BookingCancelledEventDto } from './dto/booking-cancelled-event.dto';
 import { InventoryUpdatedEventDto } from './dto/inventory-updated-event.dto';
 import { OccupancyChangedEventDto } from './dto/occupancy-changed-event.dto';
-import { OccupancyDataRepository, BaseRateRepository, DynamicPricingRuleRepository } from 'src/database/repositories';
+import { OccupancyDataRepository, DynamicPricingRuleRepository } from 'src/database/repositories';
 import { YieldManagementService } from '../yield-management/yield-management.service';
 
 @Injectable()
@@ -15,7 +15,6 @@ export class EventsService {
 
   constructor(
     private readonly occupancyDataRepository: OccupancyDataRepository,
-    private readonly baseRateRepository: BaseRateRepository,
     private readonly dynamicPricingRuleRepository: DynamicPricingRuleRepository,
     private readonly yieldManagementService: YieldManagementService,
     @Inject('EVENT_BUS') private eventBusClient: ClientProxy,

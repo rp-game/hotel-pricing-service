@@ -2,8 +2,11 @@ import { Injectable, Logger, BadRequestException, NotFoundException, ForbiddenEx
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, DataSource } from 'typeorm';
 import { RatePlan } from '../database/entities/rate-plan.entity';
-import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
+// Legacy rate_plan_pricing layer dropped; surrogate type lets old methods compile.
+type RatePlanPricing = any;
+const RatePlanPricing: any = class {};
 import { RoomTypeBaseRate } from '../database/entities/room-type-base-rate.entity';
+import { RoomTypeWeeklyPricing } from '../database/entities/room-type-weekly-pricing.entity';
 import { RatePlanExtensionRun } from '../database/entities/rate-plan-extension-run.entity';
 import { RatePlanExtensionLog } from '../database/entities/rate-plan-extension-log.entity';
 import {
@@ -20,6 +23,7 @@ import {
   maxIso,
   subtractBlackouts,
   formatDateLabel,
+  mondayOfWeekIso,
 } from './date-utils';
 
 const HORIZON_DAYS = 365;
@@ -43,11 +47,30 @@ type ExtendStatus =
 @Injectable()
 export class RatePlanExtensionService {
   private readonly logger = new Logger(RatePlanExtensionService.name);
+  // pricingRepo: stub replacing dropped rate_plan_pricing repository — legacy methods are dead code.
+  private readonly pricingRepo: any = {
+    find: async () => [],
+    findOne: async () => null,
+    save: async (x: any) => x,
+    create: (x: any) => x,
+    update: async () => null,
+    remove: async () => null,
+    createQueryBuilder: () => ({
+      select: () => ({
+        addSelect: () => ({
+          where: () => ({
+            andWhere: () => ({ orderBy: () => ({ getRawMany: async () => [] }) }),
+          }),
+        }),
+      }),
+    }),
+    manager: null,
+  };
 
   constructor(
     @InjectRepository(RatePlan) private readonly ratePlanRepo: Repository<RatePlan>,
-    @InjectRepository(RatePlanPricing) private readonly pricingRepo: Repository<RatePlanPricing>,
     @InjectRepository(RoomTypeBaseRate) private readonly baseRateRepo: Repository<RoomTypeBaseRate>,
+    @InjectRepository(RoomTypeWeeklyPricing) private readonly weeklyRepo: Repository<RoomTypeWeeklyPricing>,
     @InjectRepository(RatePlanExtensionRun) private readonly runRepo: Repository<RatePlanExtensionRun>,
     @InjectRepository(RatePlanExtensionLog) private readonly logRepo: Repository<RatePlanExtensionLog>,
     private readonly dataSource: DataSource,
@@ -103,8 +126,11 @@ export class RatePlanExtensionService {
   }
 
   /**
-   * Daily cron entry point. Loops all active BASE plans across tenants.
-   * Errors per-plan swallowed; summary persisted on run row.
+   * Daily cron entry point — Layer 1a (room_type_weekly_pricing).
+   * Per (hotel × roomType) with active base_rate: ensure weekly rows cover [todayMon .. todayMon + 365].
+   * Missing weeks: clone the closest non-manual existing row (or the closest manual if only manuals exist),
+   * fall back to base_rate. Manual rows are never overwritten.
+   * Hotels with 0 base_rate rows are skipped (user must trigger bootstrap manually).
    */
   async extendAll(triggerNote = 'scheduled'): Promise<RatePlanExtensionRun> {
     const run = await this.runRepo.save(
@@ -116,52 +142,137 @@ export class RatePlanExtensionService {
       }),
     );
 
-    const plans = await this.ratePlanRepo.find({
-      where: { type: 'BASE', isActive: true },
-      select: ['id', 'tenantId', 'hotelId', 'name', 'validFrom', 'validTo', 'blackoutPeriods', 'isActive', 'type'],
-    });
+    const baseRates = await this.baseRateRepo.find({ where: { isActive: true } });
+    const groups = new Map<string, RoomTypeBaseRate[]>();
+    for (const br of baseRates) {
+      const key = `${br.tenantId}|${br.hotelId}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(br);
+    }
+
+    const todayMon = mondayOfWeekIso(todayIctIso());
+    const weeksForward = Math.ceil(HORIZON_DAYS / 7);
+    const targetWeekStarts: string[] = [];
+    for (let i = 0; i < weeksForward; i++) targetWeekStarts.push(addDaysIso(todayMon, i * 7));
 
     let success = 0;
     let skipped = 0;
     let failed = 0;
-    for (let i = 0; i < plans.length; i += BATCH_SIZE) {
-      const batch = plans.slice(i, i + BATCH_SIZE);
+    let totalCreated = 0;
+
+    const hotels = Array.from(groups.entries());
+    for (let i = 0; i < hotels.length; i += BATCH_SIZE) {
+      const batch = hotels.slice(i, i + BATCH_SIZE);
       const results = await Promise.allSettled(
-        batch.map((p) =>
-          this.extendOne({
-            runId: run.id,
-            ratePlanId: p.id,
-            tenantId: p.tenantId,
-            source: 'CRON',
-          }),
-        ),
+        batch.map(([key, rooms]) => {
+          const [tenantId, hotelId] = key.split('|');
+          return this.extendWeeklyForHotel(tenantId, hotelId, rooms, targetWeekStarts);
+        }),
       );
       for (const r of results) {
         if (r.status === 'rejected') {
           failed++;
           continue;
         }
-        if (r.value.status === 'SUCCESS') success++;
-        else if (r.value.status === 'FAILED') failed++;
+        totalCreated += r.value.created;
+        if (r.value.created > 0) success++;
         else skipped++;
       }
-      if (i + BATCH_SIZE < plans.length) {
+      if (i + BATCH_SIZE < hotels.length) {
         await new Promise((res) => setTimeout(res, BATCH_SLEEP_MS));
       }
     }
 
-    const failureRate = plans.length > 0 ? failed / plans.length : 0;
+    const failureRate = hotels.length > 0 ? failed / hotels.length : 0;
     const finalStatus: 'COMPLETED' | 'PARTIAL' | 'FAILED' =
       failed === 0 ? 'COMPLETED' : failureRate > 0.1 ? 'FAILED' : 'PARTIAL';
     await this.runRepo.update(run.id, {
       status: finalStatus,
-      totalPlans: plans.length,
+      totalPlans: hotels.length,
       successCount: success,
       skippedCount: skipped,
       failedCount: failed,
       completedAt: new Date(),
+      triggerNote: `${triggerNote} weekly_created=${totalCreated}`,
     });
     return (await this.runRepo.findOne({ where: { id: run.id } }))!;
+  }
+
+  /**
+   * Extend weekly rows for one (tenant × hotel) across all of its rooms with active base_rate.
+   * Skip hotel if 0 rooms have base_rate. Within each room: skip weeks already present (manual or cron),
+   * clone source preference: latest non-manual ≤ targetWeek → latest non-manual any → latest manual → base_rate.
+   */
+  private async extendWeeklyForHotel(
+    tenantId: string,
+    hotelId: string,
+    rooms: RoomTypeBaseRate[],
+    targetWeekStarts: string[],
+  ): Promise<{ created: number }> {
+    if (rooms.length === 0) return { created: 0 };
+    return this.dataSource.transaction(async (manager) => {
+      const hashRows: Array<{ h: number }> = await manager.query(
+        `SELECT hashtext($1) AS h`,
+        [`${hotelId}`],
+      );
+      const lockKey = hashRows[0]?.h ?? 0;
+      await manager.query(`SELECT pg_advisory_xact_lock($1)`, [lockKey]);
+
+      let created = 0;
+      for (const br of rooms) {
+        if (br.baseRate == null || Number(br.baseRate) <= 0) continue;
+        const existing = await manager.find(RoomTypeWeeklyPricing, {
+          where: {
+            tenantId,
+            hotelId,
+            roomTypeId: br.roomTypeId,
+            isActive: true,
+          },
+          order: { startDate: 'ASC' },
+        });
+        const existingByWeek = new Map(existing.map((r) => [r.startDate, r]));
+
+        // Pre-compute clone source preference list (sorted by recency).
+        const nonManual = existing.filter((e) => e.source !== 'manual');
+        const manual = existing.filter((e) => e.source === 'manual');
+
+        for (const ws of targetWeekStarts) {
+          if (existingByWeek.has(ws)) continue; // never overwrite (covers manual + cron)
+          // Pick clone source: latest non-manual ≤ ws → latest non-manual → latest manual → base_rate.
+          let sourceRow: RoomTypeWeeklyPricing | undefined =
+            [...nonManual].reverse().find((r) => r.startDate <= ws) ??
+            nonManual[nonManual.length - 1] ??
+            manual[manual.length - 1];
+
+          const price = sourceRow ? sourceRow.price : String(br.baseRate);
+          const overrides = sourceRow ? sourceRow.overrides : null;
+          const currency = sourceRow?.currency ?? br.currency ?? 'VND';
+          try {
+            const inserted = await manager.save(
+              manager.create(RoomTypeWeeklyPricing, {
+                tenantId,
+                hotelId,
+                roomTypeId: br.roomTypeId,
+                startDate: ws,
+                price,
+                overrides,
+                currency,
+                source: 'cron',
+                isActive: true,
+              }),
+            );
+            existing.push(inserted);
+            existingByWeek.set(ws, inserted);
+            nonManual.push(inserted);
+            created++;
+          } catch (e: any) {
+            if (e?.code === '23505') continue;
+            throw e;
+          }
+        }
+      }
+      return { created };
+    });
   }
 
   /**
@@ -315,7 +426,7 @@ export class RatePlanExtensionService {
               isActive: true,
             });
             try {
-              const saved = await manager.save(row);
+              const saved: any = await manager.save(row);
               createdIds.push(saved.id);
               earliestStart = earliestStart ? minIso(earliestStart, seg.start) : seg.start;
               latestEnd = latestEnd ? maxIso(latestEnd, seg.end) : seg.end;

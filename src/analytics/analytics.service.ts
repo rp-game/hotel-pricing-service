@@ -1,13 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { OccupancyDataRepository, BaseRateRepository, PromotionRepository } from 'src/database/repositories';
+import { OccupancyDataRepository, PromotionRepository } from 'src/database/repositories';
 
 @Injectable()
 export class AnalyticsService {
   private readonly logger = new Logger(AnalyticsService.name);
+  // Layer 1 pricing has been migrated to room_type_weekly_pricing.
+  // Legacy base-rate analytics paths now return empty arrays.
+  private readonly baseRateRepository = {
+    findByHotel: async (_hotelId: string, _roomTypeId?: string): Promise<any[]> => [],
+  };
 
   constructor(
     private readonly occupancyDataRepository: OccupancyDataRepository,
-    private readonly baseRateRepository: BaseRateRepository,
     private readonly promotionRepository: PromotionRepository,
   ) {}
 

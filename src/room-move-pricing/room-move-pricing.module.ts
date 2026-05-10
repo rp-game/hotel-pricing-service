@@ -3,12 +3,11 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { RoomMovePricingController } from './room-move-pricing.controller';
 import { RoomMovePricingService } from './room-move-pricing.service';
 import { RatesModule } from '../rates/rates.module';
-import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
 import { PriceHistory } from '../database/entities/price-history.entity';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([RatePlanPricing, PriceHistory]),
+    TypeOrmModule.forFeature([PriceHistory]),
     RatesModule, // Import to use RatesService
   ],
   controllers: [RoomMovePricingController],

@@ -2,7 +2,6 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { RatesService } from '../rates/rates.service';
-import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
 import { PriceHistory } from '../database/entities/price-history.entity';
 import { MovePricingResult } from './interfaces/room-move-pricing.interface';
 
@@ -12,8 +11,6 @@ export class RoomMovePricingService {
 
   constructor(
     private readonly ratesService: RatesService,
-    @InjectRepository(RatePlanPricing)
-    private baseRateRepository: Repository<RatePlanPricing>,
     @InjectRepository(PriceHistory)
     private priceHistoryRepository: Repository<PriceHistory>,
   ) {}
@@ -312,16 +309,8 @@ export class RoomMovePricingService {
 
   // ========== PRIVATE HELPER METHODS ==========
 
-  private async getBaseRateForRoomType(tenantId: string, hotelId: string, roomTypeId: string) {
-    return await this.baseRateRepository.findOne({
-      where: {
-        tenantId,
-        hotelId,
-        roomTypeId,
-        isActive: true
-      },
-      order: { createdAt: 'DESC' }
-    });
+  private async getBaseRateForRoomType(_tenantId: string, _hotelId: string, _roomTypeId: string): Promise<any | null> {
+    return null;
   }
 
   private generatePricingRecommendations(params: any) {
