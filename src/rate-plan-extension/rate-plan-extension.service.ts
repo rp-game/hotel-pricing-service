@@ -6,7 +6,12 @@ import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
 import { RoomTypeBaseRate } from '../database/entities/room-type-base-rate.entity';
 import { RatePlanExtensionRun } from '../database/entities/rate-plan-extension-run.entity';
 import { RatePlanExtensionLog } from '../database/entities/rate-plan-extension-log.entity';
-import { selectTemplatePerRoom, getRoomTypesForPlan, findLatestEndDate } from './template-selector';
+import {
+  selectTemplatePerRoom,
+  getRoomTypesForPlan,
+  findLatestEndDate,
+  ratePlanPricingDate,
+} from './template-selector';
 import {
   todayIctIso,
   addDaysIso,
@@ -272,12 +277,17 @@ export class RatePlanExtensionService {
               weekendPrice = baseRate.weekendRate != null ? Number(baseRate.weekendRate) : null;
             }
           } else {
-            start = addDaysIso(latest, 1);
+            const latestIso = ratePlanPricingDate(latest);
+            start = addDaysIso(latestIso, 1);
             if (ratePlan.validFrom) start = maxIso(start, ratePlan.validFrom);
             basePrice = Number(template.basePrice);
             occupancyRules = template.occupancyRules;
             lengthOfStayRules = template.lengthOfStayRules;
-            templateRef = { id: template.id, startDate: template.startDate, endDate: template.endDate };
+            templateRef = {
+              id: template.id,
+              startDate: ratePlanPricingDate(template.startDate),
+              endDate: ratePlanPricingDate(template.endDate),
+            };
           }
 
           if (ratePlan.validFrom && ratePlan.validFrom > targetEnd) continue;
@@ -312,7 +322,7 @@ export class RatePlanExtensionService {
               if (!templatePricingId) {
                 if (templateRef) {
                   templatePricingId = templateRef.id;
-                  templateLabel = `${formatDateLabel(templateRef.startDate as unknown as string)} – ${formatDateLabel(templateRef.endDate as unknown as string)}`;
+                  templateLabel = `${formatDateLabel(templateRef.startDate)} – ${formatDateLabel(templateRef.endDate)}`;
                 } else {
                   templateLabel = `Bootstrap from base rate`;
                 }

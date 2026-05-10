@@ -46,10 +46,21 @@ export async function findLatestEndDate(
 ): Promise<string | null> {
   const row: { max: string | null } | undefined = await repo
     .createQueryBuilder('p')
-    .select('MAX(p.end_date)', 'max')
+    .select('MAX(p.end_date)::text', 'max')
     .where('p.rate_plan_id = :ratePlanId', { ratePlanId })
     .andWhere('p.room_type_id = :roomTypeId', { roomTypeId })
     .andWhere('p.is_active = true')
     .getRawOne();
   return row?.max ?? null;
+}
+
+function toIsoDate(v: any): string {
+  if (!v) return '';
+  if (typeof v === 'string') return v.slice(0, 10);
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  return String(v).slice(0, 10);
+}
+
+export function ratePlanPricingDate(v: any): string {
+  return toIsoDate(v);
 }
