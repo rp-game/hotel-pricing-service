@@ -366,27 +366,51 @@ export class RatePlanExtensionService {
     const today = todayIctIso();
     const items = await Promise.all(
       plans.map(async (p) => {
-        const rows: Array<{ max_end: string | null }> = await this.pricingRepo
+        // Pull all active ranges sorted by start. Compute coverage + gaps from this list.
+        const ranges: Array<{ start_date: string; end_date: string }> = await this.pricingRepo
           .createQueryBuilder('rp')
-          .select('MAX(rp.end_date)', 'max_end')
+          .select('rp.start_date::text', 'start_date')
+          .addSelect('rp.end_date::text', 'end_date')
           .where('rp.rate_plan_id = :id', { id: p.id })
           .andWhere('rp.is_active = true')
+          .orderBy('rp.start_date', 'ASC')
           .getRawMany();
-        const latestEndDate = rows[0]?.max_end ?? null;
+
+        const latestEndDate = ranges.length > 0 ? ranges[ranges.length - 1].end_date : null;
         const daysRemaining = latestEndDate ? diffDays(latestEndDate, today) : -1;
         const severity: 'red' | 'yellow' | 'green' =
           daysRemaining < 14 ? 'red' : daysRemaining < 60 ? 'yellow' : 'green';
 
-        // Simple gap detection: any pricing range starts after today+1 leaving today uncovered.
-        const todayCovered: Array<{ id: string }> = await this.pricingRepo
-          .createQueryBuilder('rp')
-          .select('rp.id', 'id')
-          .where('rp.rate_plan_id = :id', { id: p.id })
-          .andWhere('rp.is_active = true')
-          .andWhere(':d BETWEEN rp.start_date AND rp.end_date', { d: today })
-          .limit(1)
-          .getRawMany();
-        const hasGaps = latestEndDate ? todayCovered.length === 0 : false;
+        // Detect gaps within [today, latestEnd]: walk merged sorted ranges, find uncovered windows.
+        const gaps: Array<{ start: string; end: string; days: number }> = [];
+        if (latestEndDate && latestEndDate >= today) {
+          // Merge overlapping/contiguous ranges first.
+          const merged: Array<{ start: string; end: string }> = [];
+          for (const r of ranges) {
+            if (r.end_date < today) continue;
+            const start = r.start_date < today ? today : r.start_date;
+            const end = r.end_date;
+            if (merged.length === 0) {
+              merged.push({ start, end });
+            } else {
+              const last = merged[merged.length - 1];
+              if (start <= addDaysIso(last.end, 1)) {
+                last.end = end > last.end ? end : last.end;
+              } else {
+                merged.push({ start, end });
+              }
+            }
+          }
+          // Gap = anything between today and latestEnd not covered by merged.
+          let cursor = today;
+          for (const m of merged) {
+            if (cursor < m.start) {
+              const gapEnd = addDaysIso(m.start, -1);
+              gaps.push({ start: cursor, end: gapEnd, days: diffDays(gapEnd, cursor) + 1 });
+            }
+            cursor = addDaysIso(m.end, 1);
+          }
+        }
 
         const lastLog = await this.logRepo.findOne({
           where: { ratePlanId: p.id },
@@ -402,7 +426,9 @@ export class RatePlanExtensionService {
           severity,
           lastExtendedAt: lastLog?.completedAt?.toISOString() ?? null,
           lastStatus: lastLog?.status ?? null,
-          hasGaps,
+          hasGaps: gaps.length > 0,
+          gaps,
+          totalRanges: ranges.length,
         };
       }),
     );
