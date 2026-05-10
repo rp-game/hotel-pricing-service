@@ -50,6 +50,17 @@ export class RatePlanExtensionNatsController {
     }
   }
 
+  @MessagePattern('pricing.weekly.coverage')
+  async handleWeeklyCoverage(@Payload() data: any) {
+    try {
+      const result = await this.service.getWeeklyCoverage(data.tenantId, data.hotelId);
+      return { success: true, data: result };
+    } catch (err: any) {
+      this.logger.warn(`weekly.coverage failed: ${err?.message}`);
+      return { success: false, error: err?.message ?? 'Unknown error' };
+    }
+  }
+
   @MessagePattern('pricing.rate-plan.extend.logs')
   async handleLogs(@Payload() data: any) {
     try {

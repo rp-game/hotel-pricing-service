@@ -600,80 +600,90 @@ export class RatePlanExtensionService {
     return this.logRepo.save(log);
   }
 
-  async getCoverage(tenantId: string, hotelId: string) {
-    const plans = await this.ratePlanRepo.find({
-      where: { tenantId, hotelId, type: 'BASE', isActive: true },
-      select: ['id', 'name', 'validTo'],
-    });
+  /**
+   * Legacy rate-plan-keyed coverage — returns empty after rate_plan_pricing drop.
+   * Use {@link getWeeklyCoverage} instead.
+   */
+  async getCoverage(_tenantId: string, _hotelId: string) {
+    return { items: [] as any[] };
+  }
+
+  /**
+   * Per-room weekly pricing coverage. Reports rolling-365 status for each
+   * (tenant × hotel × roomType) using room_type_weekly_pricing.
+   */
+  async getWeeklyCoverage(tenantId: string, hotelId: string) {
     const today = todayIctIso();
-    const items = await Promise.all(
-      plans.map(async (p) => {
-        // Pull all active ranges sorted by start. Compute coverage + gaps from this list.
-        const ranges: Array<{ start_date: string; end_date: string }> = await this.pricingRepo
-          .createQueryBuilder('rp')
-          .select('rp.start_date::text', 'start_date')
-          .addSelect('rp.end_date::text', 'end_date')
-          .where('rp.rate_plan_id = :id', { id: p.id })
-          .andWhere('rp.is_active = true')
-          .orderBy('rp.start_date', 'ASC')
-          .getRawMany();
+    const todayMonday = mondayOfWeekIso(today);
 
-        const latestEndDate = ranges.length > 0 ? ranges[ranges.length - 1].end_date : null;
-        const daysRemaining = latestEndDate ? diffDays(latestEndDate, today) : -1;
-        const severity: 'red' | 'yellow' | 'green' =
-          daysRemaining < 14 ? 'red' : daysRemaining < 60 ? 'yellow' : 'green';
+    // Rooms = those with an active base rate (eligible for cron extend).
+    const baseRows = await this.baseRateRepo.find({
+      where: { tenantId, hotelId, isActive: true },
+      select: ['roomTypeId'] as any,
+    });
+    const roomTypeIds = Array.from(new Set(baseRows.map((r: any) => r.roomTypeId)));
+    if (roomTypeIds.length === 0) return { items: [] as any[] };
 
-        // Detect gaps within [today, latestEnd]: walk merged sorted ranges, find uncovered windows.
-        const gaps: Array<{ start: string; end: string; days: number }> = [];
-        if (latestEndDate && latestEndDate >= today) {
-          // Merge overlapping/contiguous ranges first.
-          const merged: Array<{ start: string; end: string }> = [];
-          for (const r of ranges) {
-            if (r.end_date < today) continue;
-            const start = r.start_date < today ? today : r.start_date;
-            const end = r.end_date;
-            if (merged.length === 0) {
-              merged.push({ start, end });
-            } else {
-              const last = merged[merged.length - 1];
-              if (start <= addDaysIso(last.end, 1)) {
-                last.end = end > last.end ? end : last.end;
-              } else {
-                merged.push({ start, end });
-              }
-            }
-          }
-          // Gap = anything between today and latestEnd not covered by merged.
-          let cursor = today;
-          for (const m of merged) {
-            if (cursor < m.start) {
-              const gapEnd = addDaysIso(m.start, -1);
-              gaps.push({ start: cursor, end: gapEnd, days: diffDays(gapEnd, cursor) + 1 });
-            }
-            cursor = addDaysIso(m.end, 1);
-          }
-        }
+    // Pull room names from room_type_base_rates join (or fallback to id).
+    const rtNames = new Map<string, string>();
+    try {
+      const rt: Array<{ id: string; name: string }> = await this.dataSource.query(
+        `SELECT id, name FROM room_types WHERE id = ANY($1::uuid[])`,
+        [roomTypeIds],
+      );
+      for (const r of rt) rtNames.set(r.id, r.name);
+    } catch {
+      // table absent in some env — name falls back to id below
+    }
 
-        const lastLog = await this.logRepo.findOne({
-          where: { ratePlanId: p.id },
-          order: { createdAt: 'DESC' },
-        });
-
-        return {
-          ratePlanId: p.id,
-          ratePlanCode: p.name,
-          ratePlanName: p.name,
-          latestEndDate,
-          daysRemaining,
-          severity,
-          lastExtendedAt: lastLog?.completedAt?.toISOString() ?? null,
-          lastStatus: lastLog?.status ?? null,
-          hasGaps: gaps.length > 0,
-          gaps,
-          totalRanges: ranges.length,
-        };
-      }),
+    // One pass: for each room pull active weekly start_dates ASC.
+    const weeklyMap = new Map<string, string[]>();
+    const rows: Array<{ room_type_id: string; start_date: string }> = await this.dataSource.query(
+      `SELECT room_type_id, start_date::text AS start_date
+         FROM room_type_weekly_pricing
+        WHERE tenant_id = $1 AND hotel_id = $2 AND is_active = true
+          AND room_type_id = ANY($3::uuid[])
+        ORDER BY start_date ASC`,
+      [tenantId, hotelId, roomTypeIds],
     );
+    for (const r of rows) {
+      const arr = weeklyMap.get(r.room_type_id) ?? [];
+      arr.push(r.start_date);
+      weeklyMap.set(r.room_type_id, arr);
+    }
+
+    const items = roomTypeIds.map((roomTypeId) => {
+      const starts = weeklyMap.get(roomTypeId) ?? [];
+      const latestWeekStart = starts.length > 0 ? starts[starts.length - 1] : null;
+      const latestCoverageDate = latestWeekStart ? addDaysIso(latestWeekStart, 6) : null;
+      const daysRemaining = latestCoverageDate ? diffDays(latestCoverageDate, today) : -1;
+      const severity: 'red' | 'yellow' | 'green' =
+        daysRemaining < 14 ? 'red' : daysRemaining < 60 ? 'yellow' : 'green';
+
+      // Gaps: missing Mondays from todayMonday..latestWeekStart.
+      const gaps: Array<{ weekStart: string }> = [];
+      if (latestWeekStart && latestWeekStart >= todayMonday) {
+        const present = new Set(starts);
+        let cursor = todayMonday;
+        while (cursor <= latestWeekStart) {
+          if (!present.has(cursor)) gaps.push({ weekStart: cursor });
+          cursor = addDaysIso(cursor, 7);
+        }
+      }
+
+      return {
+        roomTypeId,
+        roomTypeName: rtNames.get(roomTypeId) ?? roomTypeId,
+        latestWeekStart,
+        latestCoverageDate,
+        daysRemaining,
+        severity,
+        totalWeeks: starts.length,
+        hasGaps: gaps.length > 0,
+        gaps,
+      };
+    });
+
     return { items };
   }
 
