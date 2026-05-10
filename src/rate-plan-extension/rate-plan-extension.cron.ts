@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { Cron } from '@nestjs/schedule';
 import { RatePlanExtensionService } from './rate-plan-extension.service';
 
 @Injectable()
@@ -21,7 +21,7 @@ export class RatePlanExtensionCron {
     }
   }
 
-  @Cron(CronExpression.EVERY_1ST_DAY_OF_MONTH_AT_3AM)
+  @Cron('0 3 1 * *', { timeZone: 'Asia/Ho_Chi_Minh' })
   async monthlyPurge() {
     this.logger.log('Cron: purging logs > 180 days');
     await this.service.purgeOldLogs(180);
