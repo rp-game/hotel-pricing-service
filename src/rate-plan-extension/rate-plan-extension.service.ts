@@ -237,6 +237,7 @@ export class RatePlanExtensionService {
       let templateSnapshot: Record<string, any> | null = null;
       let templatePricingId: string | null = null;
       const roomFailures: string[] = [];
+      const roomErrors: Record<string, string> = {};
 
       for (const roomTypeId of roomTypeSet) {
         try {
@@ -329,9 +330,11 @@ export class RatePlanExtensionService {
               throw e;
             }
           }
-        } catch (err) {
-          this.logger.warn(`extendOne room ${roomTypeId} failed: ${err}`);
+        } catch (err: any) {
+          const msg = err?.detail ?? err?.message ?? String(err);
+          this.logger.warn(`extendOne room ${roomTypeId} failed: ${msg}`, err?.stack);
           roomFailures.push(roomTypeId);
+          roomErrors[roomTypeId] = msg;
         }
       }
 
@@ -363,7 +366,12 @@ export class RatePlanExtensionService {
           extendedTo: latestEnd,
           rowsCreated: createdIds.length,
           undoExpiresAt,
-          errorMessage: roomFailures.length > 0 ? `Failed rooms: ${roomFailures.join(',')}` : null,
+          errorMessage:
+            roomFailures.length > 0
+              ? Object.entries(roomErrors)
+                  .map(([rid, m]) => `${rid}: ${m}`)
+                  .join(' | ')
+              : null,
           completedAt: new Date(),
         }),
       );
