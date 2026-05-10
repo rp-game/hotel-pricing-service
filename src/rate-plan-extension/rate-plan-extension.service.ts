@@ -388,6 +388,88 @@ export class RatePlanExtensionService {
     });
   }
 
+  /**
+   * Bootstrap pricing rows for an empty rate plan from RoomTypeBaseRate.
+   * Used by Phase B manual setup. Sets source='manual'. Skips rooms already covered if requested.
+   */
+  async bootstrapFromBaseRate(opts: {
+    tenantId: string;
+    hotelId: string;
+    ratePlanId: string;
+    dateFrom: string;
+    dateTo: string;
+    skipRoomsWithPricing?: boolean;
+  }): Promise<{ items: RatePlanPricing[]; skippedRoomTypeIds: string[] }> {
+    return this.dataSource.transaction(async (manager) => {
+      const hashRows: Array<{ h: number }> = await manager.query(`SELECT hashtext($1) AS h`, [opts.ratePlanId]);
+      const lockKey = hashRows[0]?.h ?? 0;
+      await manager.query(`SELECT pg_advisory_xact_lock($1)`, [lockKey]);
+
+      const ratePlan = await manager.findOne(RatePlan, { where: { id: opts.ratePlanId } });
+      if (!ratePlan) throw new NotFoundException(`RatePlan ${opts.ratePlanId} not found`);
+      if (ratePlan.tenantId !== opts.tenantId) throw new ForbiddenException('Tenant mismatch');
+      if (ratePlan.hotelId !== opts.hotelId) throw new ForbiddenException('Hotel mismatch');
+      if (ratePlan.type === 'DERIVED') throw new BadRequestException('Cannot bootstrap DERIVED plan');
+
+      const validFrom = ratePlan.validFrom ? ratePlanPricingDate(ratePlan.validFrom) : null;
+      const validTo = ratePlan.validTo ? ratePlanPricingDate(ratePlan.validTo) : null;
+      let dateFrom = opts.dateFrom;
+      let dateTo = opts.dateTo;
+      if (validFrom) dateFrom = maxIso(dateFrom, validFrom);
+      if (validTo) dateTo = minIso(dateTo, validTo);
+      if (dateFrom > dateTo) throw new BadRequestException('Date range outside plan validity');
+
+      const baseRates = await this.baseRateRepo.find({
+        where: { tenantId: ratePlan.tenantId, hotelId: ratePlan.hotelId, isActive: true },
+      });
+      if (baseRates.length === 0) return { items: [], skippedRoomTypeIds: [] };
+
+      const existingRoomTypes = opts.skipRoomsWithPricing
+        ? new Set(await getRoomTypesForPlan(manager.getRepository(RatePlanPricing), ratePlan.id))
+        : new Set<string>();
+
+      const created: RatePlanPricing[] = [];
+      const skipped: string[] = [];
+      for (const baseRate of baseRates) {
+        if (existingRoomTypes.has(baseRate.roomTypeId)) {
+          skipped.push(baseRate.roomTypeId);
+          continue;
+        }
+        const segments = subtractBlackouts(dateFrom, dateTo, ratePlan.blackoutPeriods ?? []);
+        const weekdayPrice = baseRate.useWeekdayWeekend && baseRate.weekdayRate != null ? Number(baseRate.weekdayRate) : null;
+        const weekendPrice = baseRate.useWeekdayWeekend && baseRate.weekendRate != null ? Number(baseRate.weekendRate) : null;
+        for (const seg of segments) {
+          const row = manager.create(RatePlanPricing, {
+            tenantId: ratePlan.tenantId,
+            hotelId: ratePlan.hotelId,
+            roomTypeId: baseRate.roomTypeId,
+            ratePlanId: ratePlan.id,
+            startDate: seg.start as unknown as Date,
+            endDate: seg.end as unknown as Date,
+            basePrice: Number(baseRate.baseRate),
+            mondayPrice: weekdayPrice,
+            tuesdayPrice: weekdayPrice,
+            wednesdayPrice: weekdayPrice,
+            thursdayPrice: weekdayPrice,
+            fridayPrice: weekendPrice,
+            saturdayPrice: weekendPrice,
+            sundayPrice: weekendPrice,
+            isActive: true,
+            source: 'manual',
+          });
+          try {
+            const saved = await manager.save(row);
+            created.push(saved);
+          } catch (e: any) {
+            if (e?.code === '23505') continue;
+            throw e;
+          }
+        }
+      }
+      return { items: created, skippedRoomTypeIds: skipped };
+    });
+  }
+
   async undo(opts: { tenantId: string; logId: string; performedBy?: string; performedByName?: string }): Promise<RatePlanExtensionLog> {
     const log = await this.logRepo.findOne({ where: { id: opts.logId } });
     if (!log) throw new NotFoundException('Extension log not found');

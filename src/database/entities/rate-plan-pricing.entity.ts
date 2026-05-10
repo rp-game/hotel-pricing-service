@@ -83,6 +83,9 @@ export class RatePlanPricing {
   @Column({ default: true })
   isActive: boolean;
 
+  @Column({ type: 'varchar', length: 16, default: 'cron' })
+  source: 'cron' | 'manual';
+
   @ManyToOne(() => RatePlan)
   @JoinColumn({ name: 'rate_plan_id' })
   ratePlan: RatePlan;

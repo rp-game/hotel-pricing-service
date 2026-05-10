@@ -4,6 +4,7 @@ import { ClientsModule, Transport } from '@nestjs/microservices';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { RatesNatsController } from './rates-nats.controller';
 import { RatesService } from './rates.service';
+import { RatePlanPricingDetailService } from './rate-plan-pricing-detail.service';
 import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
 import { SeasonalRate } from '../database/entities/seasonal-rate.entity';
 import { DynamicPricingRule } from '../database/entities/dynamic-pricing-rule.entity';
@@ -16,6 +17,7 @@ import { RatePlansModule } from '../rate-plans/rate-plans.module';
 import { RoomTypeBaseRatesModule } from '../room-type-base-rates/room-type-base-rates.module';
 import { SeasonalAdjustmentsModule } from '../seasonal-adjustments/seasonal-adjustments.module';
 import { HourlyPricingModule } from '../hourly-pricing/hourly-pricing.module';
+import { RatePlanExtensionModule } from '../rate-plan-extension/rate-plan-extension.module';
 
 @Module({
   imports: [
@@ -25,6 +27,7 @@ import { HourlyPricingModule } from '../hourly-pricing/hourly-pricing.module';
     RoomTypeBaseRatesModule,
     SeasonalAdjustmentsModule,
     HourlyPricingModule,
+    RatePlanExtensionModule,
     ClientsModule.registerAsync([
       {
         name: 'CHANNEL_SERVICE',
@@ -51,7 +54,7 @@ import { HourlyPricingModule } from '../hourly-pricing/hourly-pricing.module';
     ]),
   ],
   controllers: [RatesNatsController],
-  providers: [RatesService],
-  exports: [RatesService],
+  providers: [RatesService, RatePlanPricingDetailService],
+  exports: [RatesService, RatePlanPricingDetailService],
 })
 export class RatesModule {}

@@ -18,6 +18,7 @@ export async function selectTemplatePerRoom(
     .where('p.rate_plan_id = :ratePlanId', { ratePlanId })
     .andWhere('p.room_type_id = :roomTypeId', { roomTypeId })
     .andWhere('p.is_active = true')
+    .andWhere(`p.source <> 'manual'`)
     .andWhere('(p.end_date - p.start_date) >= :minDays', { minDays: MIN_TEMPLATE_DAYS })
     .orderBy('(p.end_date - p.start_date)', 'DESC')
     .addOrderBy('p.end_date', 'DESC')
