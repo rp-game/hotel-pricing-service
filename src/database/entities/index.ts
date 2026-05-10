@@ -18,3 +18,5 @@ export * from './rate-plan-history.entity';
 export * from './promotion-usage.entity';
 export * from './voucher.entity';
 export * from './pricing-audit-log.entity';
+export * from './rate-plan-extension-run.entity';
+export * from './rate-plan-extension-log.entity';

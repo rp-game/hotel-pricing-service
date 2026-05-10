@@ -204,17 +204,28 @@ export class ChannelPricingService {
         where: { tenantId, hotelId, roomTypeId, isActive: true },
       });
       const flatBase = baseRateRow ? Number(baseRateRow.baseRate) : 0;
+      const weekendRate = baseRateRow?.weekendRate != null ? Number(baseRateRow.weekendRate) : null;
+      const weekdayRate = baseRateRow?.weekdayRate != null ? Number(baseRateRow.weekdayRate) : null;
+      // Weekend = Fri (5), Sat (6), Sun (0) per room_type_base_rate entity comment.
+      const pickDayBase = (d: Date): number => {
+        const dow = d.getDay();
+        const isWeekend = dow === 0 || dow === 5 || dow === 6;
+        if (isWeekend && weekendRate && weekendRate > 0) return weekendRate;
+        if (!isWeekend && weekdayRate && weekdayRate > 0) return weekdayRate;
+        return flatBase;
+      };
       const perNightPrices: Record<string, number> = {};
       const current = new Date(fromDate);
       while (current <= toDate) {
-        perNightPrices[current.toISOString().slice(0, 10)] = applyMarkupAndTax(flatBase);
+        perNightPrices[current.toISOString().slice(0, 10)] = applyMarkupAndTax(pickDayBase(current));
         current.setDate(current.getDate() + 1);
       }
       const checkInStr = fromDate.toISOString().slice(0, 10);
       const finalPrice = perNightPrices[checkInStr] ?? 0;
-      const markup = applyMarkup(flatBase) - flatBase;
+      const checkInBase = pickDayBase(fromDate);
+      const markup = applyMarkup(checkInBase) - checkInBase;
       return {
-        basePrice: flatBase,
+        basePrice: checkInBase,
         markup,
         finalPrice,
         markupApplied: hasMarkup ? { type: config!.markupType!, value: config!.markupValue! } : null,

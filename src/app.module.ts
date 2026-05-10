@@ -25,12 +25,15 @@ import * as entities from './database/entities';
 import { SeedingModule } from './database/seeders/seeding.module';
 import { DbOperationsModule } from './database/db-operations.module';
 import { PricingAuditModule } from './common/pricing-audit.module';
+import { ScheduleModule } from '@nestjs/schedule';
+import { RatePlanExtensionModule } from './rate-plan-extension/rate-plan-extension.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true, // Makes ConfigModule available globally
     }),
+    ScheduleModule.forRoot(),
     ClientsModule.registerAsync([
       {
         name: 'PRICING_SERVICE',
@@ -65,6 +68,7 @@ import { PricingAuditModule } from './common/pricing-audit.module';
     SeedingModule,
     DbOperationsModule,
     PricingAuditModule,
+    RatePlanExtensionModule,
   ],
   controllers: [],
   providers: [],

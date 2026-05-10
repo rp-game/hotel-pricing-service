@@ -1,0 +1,489 @@
+import { Injectable, Logger, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository, In, DataSource } from 'typeorm';
+import { RatePlan } from '../database/entities/rate-plan.entity';
+import { RatePlanPricing } from '../database/entities/rate-plan-pricing.entity';
+import { RatePlanExtensionRun } from '../database/entities/rate-plan-extension-run.entity';
+import { RatePlanExtensionLog } from '../database/entities/rate-plan-extension-log.entity';
+import { selectTemplatePerRoom, getRoomTypesForPlan, findLatestEndDate } from './template-selector';
+import {
+  todayIctIso,
+  addDaysIso,
+  diffDays,
+  minIso,
+  maxIso,
+  subtractBlackouts,
+  formatDateLabel,
+} from './date-utils';
+
+const HORIZON_DAYS = 365;
+const UNDO_TTL_HOURS = 24;
+const BATCH_SIZE = 50;
+const BATCH_SLEEP_MS = 200;
+const RATE_LIMIT_SECONDS = 10;
+
+type ExtendStatus =
+  | 'SUCCESS'
+  | 'PARTIAL'
+  | 'FAILED'
+  | 'UNDONE'
+  | 'SKIPPED_PLAN_INACTIVE'
+  | 'SKIPPED_DERIVED'
+  | 'SKIPPED_NOT_YET_VALID'
+  | 'SKIPPED_EXPIRED'
+  | 'SKIPPED_NO_ACTIVE_TEMPLATE'
+  | 'SKIPPED_ALREADY_COVERED';
+
+@Injectable()
+export class RatePlanExtensionService {
+  private readonly logger = new Logger(RatePlanExtensionService.name);
+
+  constructor(
+    @InjectRepository(RatePlan) private readonly ratePlanRepo: Repository<RatePlan>,
+    @InjectRepository(RatePlanPricing) private readonly pricingRepo: Repository<RatePlanPricing>,
+    @InjectRepository(RatePlanExtensionRun) private readonly runRepo: Repository<RatePlanExtensionRun>,
+    @InjectRepository(RatePlanExtensionLog) private readonly logRepo: Repository<RatePlanExtensionLog>,
+    private readonly dataSource: DataSource,
+  ) {}
+
+  /**
+   * Manual extend single plan. Throws on hard error (caller surfaces to user).
+   */
+  async extendManual(opts: {
+    tenantId: string;
+    ratePlanId: string;
+    performedBy?: string;
+    performedByName?: string;
+    reason?: string;
+  }): Promise<RatePlanExtensionLog> {
+    await this.checkRateLimit(opts.ratePlanId, opts.performedBy);
+    const run = await this.runRepo.save(
+      this.runRepo.create({
+        source: 'MANUAL',
+        status: 'RUNNING',
+        totalPlans: 1,
+        triggerNote: opts.reason ?? null,
+        startedAt: new Date(),
+      }),
+    );
+    let log: RatePlanExtensionLog;
+    try {
+      log = await this.extendOne({
+        runId: run.id,
+        ratePlanId: opts.ratePlanId,
+        tenantId: opts.tenantId,
+        source: 'MANUAL',
+        performedBy: opts.performedBy,
+        performedByName: opts.performedByName,
+        reason: opts.reason,
+      });
+      await this.runRepo.update(run.id, {
+        status: log.status === 'SUCCESS' ? 'COMPLETED' : log.status === 'FAILED' ? 'FAILED' : 'COMPLETED',
+        successCount: log.status === 'SUCCESS' ? 1 : 0,
+        skippedCount: log.status.startsWith('SKIPPED_') ? 1 : 0,
+        failedCount: log.status === 'FAILED' ? 1 : 0,
+        completedAt: new Date(),
+      });
+    } catch (err) {
+      await this.runRepo.update(run.id, {
+        status: 'FAILED',
+        completedAt: new Date(),
+        errorMessage: err instanceof Error ? err.message : String(err),
+      });
+      throw err;
+    }
+    return log;
+  }
+
+  /**
+   * Daily cron entry point. Loops all active BASE plans across tenants.
+   * Errors per-plan swallowed; summary persisted on run row.
+   */
+  async extendAll(triggerNote = 'scheduled'): Promise<RatePlanExtensionRun> {
+    const run = await this.runRepo.save(
+      this.runRepo.create({
+        source: 'CRON',
+        status: 'RUNNING',
+        triggerNote,
+        startedAt: new Date(),
+      }),
+    );
+
+    const plans = await this.ratePlanRepo.find({
+      where: { type: 'BASE', isActive: true },
+      select: ['id', 'tenantId', 'hotelId', 'name', 'validFrom', 'validTo', 'blackoutPeriods', 'isActive', 'type'],
+    });
+
+    let success = 0;
+    let skipped = 0;
+    let failed = 0;
+    for (let i = 0; i < plans.length; i += BATCH_SIZE) {
+      const batch = plans.slice(i, i + BATCH_SIZE);
+      const results = await Promise.allSettled(
+        batch.map((p) =>
+          this.extendOne({
+            runId: run.id,
+            ratePlanId: p.id,
+            tenantId: p.tenantId,
+            source: 'CRON',
+          }),
+        ),
+      );
+      for (const r of results) {
+        if (r.status === 'rejected') {
+          failed++;
+          continue;
+        }
+        if (r.value.status === 'SUCCESS') success++;
+        else if (r.value.status === 'FAILED') failed++;
+        else skipped++;
+      }
+      if (i + BATCH_SIZE < plans.length) {
+        await new Promise((res) => setTimeout(res, BATCH_SLEEP_MS));
+      }
+    }
+
+    const failureRate = plans.length > 0 ? failed / plans.length : 0;
+    const finalStatus: 'COMPLETED' | 'PARTIAL' | 'FAILED' =
+      failed === 0 ? 'COMPLETED' : failureRate > 0.1 ? 'FAILED' : 'PARTIAL';
+    await this.runRepo.update(run.id, {
+      status: finalStatus,
+      totalPlans: plans.length,
+      successCount: success,
+      skippedCount: skipped,
+      failedCount: failed,
+      completedAt: new Date(),
+    });
+    return (await this.runRepo.findOne({ where: { id: run.id } }))!;
+  }
+
+  /**
+   * Core per-plan logic. Errors are caught and persisted as FAILED log entries.
+   */
+  async extendOne(opts: {
+    runId: string;
+    ratePlanId: string;
+    tenantId: string;
+    source: 'CRON' | 'MANUAL';
+    performedBy?: string;
+    performedByName?: string;
+    reason?: string;
+  }): Promise<RatePlanExtensionLog> {
+    return this.dataSource.transaction(async (manager) => {
+      // Advisory lock keyed by ratePlanId hash — serializes concurrent extends per plan.
+      const hashRows: Array<{ h: number }> = await manager.query(
+        `SELECT hashtext($1) AS h`,
+        [opts.ratePlanId],
+      );
+      const lockKey = hashRows[0]?.h ?? 0;
+      await manager.query(`SELECT pg_advisory_xact_lock($1)`, [lockKey]);
+
+      const ratePlan = await manager.findOne(RatePlan, { where: { id: opts.ratePlanId } });
+      if (!ratePlan) throw new NotFoundException(`RatePlan ${opts.ratePlanId} not found`);
+      if (ratePlan.tenantId !== opts.tenantId) {
+        throw new ForbiddenException('Tenant mismatch');
+      }
+
+      const baseLog = {
+        runId: opts.runId,
+        tenantId: ratePlan.tenantId,
+        hotelId: ratePlan.hotelId,
+        ratePlanId: ratePlan.id,
+        ratePlanCode: ratePlan.name,
+        source: opts.source,
+        performedBy: opts.performedBy ?? null,
+        performedByName: opts.performedByName ?? null,
+        reason: opts.reason ?? null,
+        startedAt: new Date(),
+        createdPricingIds: [] as string[],
+        rowsCreated: 0,
+      };
+
+      const skip = (status: ExtendStatus, msg?: string) =>
+        manager.save(
+          manager.create(RatePlanExtensionLog, {
+            ...baseLog,
+            status,
+            errorMessage: msg ?? null,
+            completedAt: new Date(),
+          }),
+        );
+
+      if (!ratePlan.isActive) return skip('SKIPPED_PLAN_INACTIVE');
+      if (ratePlan.type === 'DERIVED') return skip('SKIPPED_DERIVED');
+
+      const today = todayIctIso();
+      if (ratePlan.validTo && ratePlan.validTo < today) return skip('SKIPPED_EXPIRED');
+
+      const horizonEnd = addDaysIso(today, HORIZON_DAYS);
+      const targetEnd = ratePlan.validTo ? minIso(horizonEnd, ratePlan.validTo) : horizonEnd;
+
+      const roomTypes = await getRoomTypesForPlan(this.pricingRepo, ratePlan.id);
+      if (roomTypes.length === 0) return skip('SKIPPED_NO_ACTIVE_TEMPLATE');
+
+      const createdIds: string[] = [];
+      let earliestStart: string | null = null;
+      let latestEnd: string | null = null;
+      let templateLabel: string | null = null;
+      let templateSnapshot: Record<string, any> | null = null;
+      let templatePricingId: string | null = null;
+      const roomFailures: string[] = [];
+
+      for (const roomTypeId of roomTypes) {
+        try {
+          const template = await selectTemplatePerRoom(
+            manager.getRepository(RatePlanPricing) as Repository<RatePlanPricing>,
+            ratePlan.id,
+            roomTypeId,
+          );
+          if (!template) continue; // no template for this room → skip room only
+
+          const latest = await findLatestEndDate(
+            manager.getRepository(RatePlanPricing) as Repository<RatePlanPricing>,
+            ratePlan.id,
+            roomTypeId,
+          );
+          if (!latest) continue;
+
+          let start = addDaysIso(latest, 1);
+          if (ratePlan.validFrom) start = maxIso(start, ratePlan.validFrom);
+          if (ratePlan.validFrom && ratePlan.validFrom > targetEnd) continue;
+          if (start > targetEnd) continue;
+
+          const segments = subtractBlackouts(start, targetEnd, ratePlan.blackoutPeriods ?? []);
+          for (const seg of segments) {
+            const row = manager.create(RatePlanPricing, {
+              tenantId: ratePlan.tenantId,
+              hotelId: ratePlan.hotelId,
+              roomTypeId,
+              ratePlanId: ratePlan.id,
+              startDate: seg.start as unknown as Date,
+              endDate: seg.end as unknown as Date,
+              basePrice: template.basePrice,
+              mondayPrice: template.mondayPrice,
+              tuesdayPrice: template.tuesdayPrice,
+              wednesdayPrice: template.wednesdayPrice,
+              thursdayPrice: template.thursdayPrice,
+              fridayPrice: template.fridayPrice,
+              saturdayPrice: template.saturdayPrice,
+              sundayPrice: template.sundayPrice,
+              occupancyRules: template.occupancyRules,
+              lengthOfStayRules: template.lengthOfStayRules,
+              isActive: true,
+            });
+            try {
+              const saved = await manager.save(row);
+              createdIds.push(saved.id);
+              earliestStart = earliestStart ? minIso(earliestStart, seg.start) : seg.start;
+              latestEnd = latestEnd ? maxIso(latestEnd, seg.end) : seg.end;
+              if (!templatePricingId) {
+                templatePricingId = template.id;
+                templateLabel = `${formatDateLabel(template.startDate as unknown as string)} – ${formatDateLabel(template.endDate as unknown as string)}`;
+                templateSnapshot = {
+                  basePrice: template.basePrice,
+                  mondayPrice: template.mondayPrice,
+                  tuesdayPrice: template.tuesdayPrice,
+                  wednesdayPrice: template.wednesdayPrice,
+                  thursdayPrice: template.thursdayPrice,
+                  fridayPrice: template.fridayPrice,
+                  saturdayPrice: template.saturdayPrice,
+                  sundayPrice: template.sundayPrice,
+                };
+              }
+            } catch (e: any) {
+              if (e?.code === '23505') {
+                // Unique violation — already covered by a parallel run, treat as covered.
+                continue;
+              }
+              throw e;
+            }
+          }
+        } catch (err) {
+          this.logger.warn(`extendOne room ${roomTypeId} failed: ${err}`);
+          roomFailures.push(roomTypeId);
+        }
+      }
+
+      let status: ExtendStatus;
+      if (createdIds.length === 0 && roomFailures.length === 0) {
+        status = 'SKIPPED_ALREADY_COVERED';
+      } else if (roomFailures.length > 0 && createdIds.length === 0) {
+        status = 'FAILED';
+      } else if (roomFailures.length > 0) {
+        status = 'PARTIAL';
+      } else {
+        status = 'SUCCESS';
+      }
+
+      const undoExpiresAt =
+        status === 'SUCCESS' || status === 'PARTIAL'
+          ? new Date(Date.now() + UNDO_TTL_HOURS * 3600_000)
+          : null;
+
+      return manager.save(
+        manager.create(RatePlanExtensionLog, {
+          ...baseLog,
+          status,
+          templatePricingId,
+          templateLabel,
+          templateSnapshot,
+          createdPricingIds: createdIds,
+          extendedFrom: earliestStart,
+          extendedTo: latestEnd,
+          rowsCreated: createdIds.length,
+          undoExpiresAt,
+          errorMessage: roomFailures.length > 0 ? `Failed rooms: ${roomFailures.join(',')}` : null,
+          completedAt: new Date(),
+        }),
+      );
+    });
+  }
+
+  async undo(opts: { tenantId: string; logId: string; performedBy?: string; performedByName?: string }): Promise<RatePlanExtensionLog> {
+    const log = await this.logRepo.findOne({ where: { id: opts.logId } });
+    if (!log) throw new NotFoundException('Extension log not found');
+    if (log.tenantId !== opts.tenantId) throw new ForbiddenException('Tenant mismatch');
+    if (log.status !== 'SUCCESS' && log.status !== 'PARTIAL') {
+      throw new BadRequestException(`Log status ${log.status} cannot be undone`);
+    }
+    if (!log.undoExpiresAt || new Date() > log.undoExpiresAt) {
+      throw new BadRequestException('Undo window expired');
+    }
+    if (log.createdPricingIds.length > 0) {
+      await this.pricingRepo.update({ id: In(log.createdPricingIds) }, { isActive: false });
+    }
+    log.status = 'UNDONE';
+    log.undoneAt = new Date();
+    log.undoneBy = opts.performedBy ?? null;
+    return this.logRepo.save(log);
+  }
+
+  async getCoverage(tenantId: string, hotelId: string) {
+    const plans = await this.ratePlanRepo.find({
+      where: { tenantId, hotelId, type: 'BASE', isActive: true },
+      select: ['id', 'name', 'validTo'],
+    });
+    const today = todayIctIso();
+    const items = await Promise.all(
+      plans.map(async (p) => {
+        const rows: Array<{ max_end: string | null }> = await this.pricingRepo
+          .createQueryBuilder('rp')
+          .select('MAX(rp.end_date)', 'max_end')
+          .where('rp.rate_plan_id = :id', { id: p.id })
+          .andWhere('rp.is_active = true')
+          .getRawMany();
+        const latestEndDate = rows[0]?.max_end ?? null;
+        const daysRemaining = latestEndDate ? diffDays(latestEndDate, today) : -1;
+        const severity: 'red' | 'yellow' | 'green' =
+          daysRemaining < 14 ? 'red' : daysRemaining < 60 ? 'yellow' : 'green';
+
+        // Simple gap detection: any pricing range starts after today+1 leaving today uncovered.
+        const todayCovered: Array<{ id: string }> = await this.pricingRepo
+          .createQueryBuilder('rp')
+          .select('rp.id', 'id')
+          .where('rp.rate_plan_id = :id', { id: p.id })
+          .andWhere('rp.is_active = true')
+          .andWhere(':d BETWEEN rp.start_date AND rp.end_date', { d: today })
+          .limit(1)
+          .getRawMany();
+        const hasGaps = latestEndDate ? todayCovered.length === 0 : false;
+
+        const lastLog = await this.logRepo.findOne({
+          where: { ratePlanId: p.id },
+          order: { createdAt: 'DESC' },
+        });
+
+        return {
+          ratePlanId: p.id,
+          ratePlanCode: p.name,
+          ratePlanName: p.name,
+          latestEndDate,
+          daysRemaining,
+          severity,
+          lastExtendedAt: lastLog?.completedAt?.toISOString() ?? null,
+          lastStatus: lastLog?.status ?? null,
+          hasGaps,
+        };
+      }),
+    );
+    return { items };
+  }
+
+  async getLogs(filter: {
+    tenantId: string;
+    hotelId?: string;
+    ratePlanId?: string;
+    source?: string;
+    status?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    page?: number;
+    limit?: number;
+  }) {
+    const page = filter.page ?? 1;
+    const limit = Math.min(filter.limit ?? 50, 200);
+    const qb = this.logRepo
+      .createQueryBuilder('l')
+      .where('l.tenant_id = :tenantId', { tenantId: filter.tenantId });
+    if (filter.hotelId) qb.andWhere('l.hotel_id = :hotelId', { hotelId: filter.hotelId });
+    if (filter.ratePlanId) qb.andWhere('l.rate_plan_id = :rpId', { rpId: filter.ratePlanId });
+    if (filter.source) qb.andWhere('l.source = :source', { source: filter.source });
+    if (filter.status) qb.andWhere('l.status = :status', { status: filter.status });
+    if (filter.dateFrom) qb.andWhere('l.created_at >= :df', { df: filter.dateFrom });
+    if (filter.dateTo) qb.andWhere('l.created_at <= :dt', { dt: filter.dateTo });
+    const [items, total] = await qb
+      .orderBy('l.created_at', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+    return { items, total, page, limit };
+  }
+
+  async getRuns(filter: { dateFrom?: string; dateTo?: string; page?: number; limit?: number }) {
+    const page = filter.page ?? 1;
+    const limit = Math.min(filter.limit ?? 50, 200);
+    const qb = this.runRepo.createQueryBuilder('r');
+    if (filter.dateFrom) qb.andWhere('r.started_at >= :df', { df: filter.dateFrom });
+    if (filter.dateTo) qb.andWhere('r.started_at <= :dt', { dt: filter.dateTo });
+    const [items, total] = await qb
+      .orderBy('r.started_at', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getManyAndCount();
+    return { items, total, page, limit };
+  }
+
+  async getHealth() {
+    const last = await this.runRepo.findOne({ where: {}, order: { startedAt: 'DESC' } });
+    if (!last) {
+      return { isHealthy: false, lastRunAt: null, lastRunStatus: null, hoursSinceLastRun: -1 };
+    }
+    const hoursSince = (Date.now() - last.startedAt.getTime()) / 3600_000;
+    return {
+      isHealthy: hoursSince < 26 && last.status !== 'FAILED',
+      lastRunAt: last.startedAt.toISOString(),
+      lastRunStatus: last.status,
+      hoursSinceLastRun: Math.round(hoursSince * 10) / 10,
+    };
+  }
+
+  async purgeOldLogs(retentionDays = 180) {
+    const cutoff = new Date(Date.now() - retentionDays * 86_400_000);
+    await this.logRepo.createQueryBuilder().delete().where('created_at < :cutoff', { cutoff }).execute();
+    await this.runRepo.createQueryBuilder().delete().where('started_at < :cutoff', { cutoff }).execute();
+  }
+
+  private async checkRateLimit(ratePlanId: string, performedBy?: string) {
+    if (!performedBy) return;
+    const cutoff = new Date(Date.now() - RATE_LIMIT_SECONDS * 1000);
+    const recent = await this.logRepo
+      .createQueryBuilder('l')
+      .where('l.rate_plan_id = :rpId', { rpId: ratePlanId })
+      .andWhere('l.performed_by = :pb', { pb: performedBy })
+      .andWhere('l.created_at > :cutoff', { cutoff })
+      .getCount();
+    if (recent > 0) {
+      throw new BadRequestException(`Please wait ${RATE_LIMIT_SECONDS}s between manual extends`);
+    }
+  }
+}
