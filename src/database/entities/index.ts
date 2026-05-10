@@ -20,3 +20,4 @@ export * from './voucher.entity';
 export * from './pricing-audit-log.entity';
 export * from './rate-plan-extension-run.entity';
 export * from './rate-plan-extension-log.entity';
+export * from './room-type-weekly-pricing.entity';
