@@ -1,6 +1,8 @@
-import { Injectable, Logger, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, NotFoundException, ForbiddenException, Inject } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, DataSource } from 'typeorm';
+import { ClientProxy } from '@nestjs/microservices';
+import { firstValueFrom, timeout } from 'rxjs';
 import { RatePlan } from '../database/entities/rate-plan.entity';
 // Legacy rate_plan_pricing layer dropped; surrogate type lets old methods compile.
 type RatePlanPricing = any;
@@ -74,6 +76,7 @@ export class RatePlanExtensionService {
     @InjectRepository(RatePlanExtensionRun) private readonly runRepo: Repository<RatePlanExtensionRun>,
     @InjectRepository(RatePlanExtensionLog) private readonly logRepo: Repository<RatePlanExtensionLog>,
     private readonly dataSource: DataSource,
+    @Inject('INVENTORY_SERVICE') private readonly inventoryClient: ClientProxy,
   ) {}
 
   /**
@@ -624,16 +627,17 @@ export class RatePlanExtensionService {
     const roomTypeIds = Array.from(new Set(baseRows.map((r: any) => r.roomTypeId)));
     if (roomTypeIds.length === 0) return { items: [] as any[] };
 
-    // Pull room names from room_type_base_rates join (or fallback to id).
     const rtNames = new Map<string, string>();
     try {
-      const rt: Array<{ id: string; name: string }> = await this.dataSource.query(
-        `SELECT id, name FROM room_types WHERE id = ANY($1::uuid[])`,
-        [roomTypeIds],
+      const res: any = await firstValueFrom(
+        this.inventoryClient
+          .send('inventory.room-types.get-by-ids', { tenantId, roomTypeIds })
+          .pipe(timeout(3000)),
       );
-      for (const r of rt) rtNames.set(r.id, r.name);
+      const list: Array<{ id: string; name: string }> = res?.data ?? [];
+      for (const r of list) rtNames.set(r.id, r.name);
     } catch {
-      // table absent in some env — name falls back to id below
+      // inventory unreachable — name falls back to id
     }
 
     // One pass: for each room pull active weekly start_dates ASC.

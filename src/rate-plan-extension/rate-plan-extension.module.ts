@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ClientsModule, Transport } from '@nestjs/microservices';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { RatePlan } from '../database/entities/rate-plan.entity';
 import { RoomTypeBaseRate } from '../database/entities/room-type-base-rate.entity';
 import { RoomTypeWeeklyPricing } from '../database/entities/room-type-weekly-pricing.entity';
@@ -17,6 +19,19 @@ import { RatePlanExtensionNatsController } from './rate-plan-extension-nats.cont
       RoomTypeWeeklyPricing,
       RatePlanExtensionRun,
       RatePlanExtensionLog,
+    ]),
+    ClientsModule.registerAsync([
+      {
+        name: 'INVENTORY_SERVICE',
+        imports: [ConfigModule],
+        useFactory: (configService: ConfigService) => ({
+          transport: Transport.NATS,
+          options: {
+            servers: [configService.get<string>('NATS_URL', 'nats://nats:4222')],
+          },
+        }),
+        inject: [ConfigService],
+      },
     ]),
   ],
   controllers: [RatePlanExtensionNatsController],
